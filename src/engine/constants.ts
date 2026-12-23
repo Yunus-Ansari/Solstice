@@ -1,0 +1,96 @@
+export const INTERNAL_WIDTH = 960;
+export const INTERNAL_HEIGHT = 540;
+export const TILE_SIZE = 32;
+export const GRID_COLS = 30;
+export const GRID_ROWS = 17;
+// 17 * 32 = 544px -> symmetrical 2px crop top/bottom preserves exact 960x540 (16:9) and 32px tiles
+export const GRID_Y_OFFSET = -2;
+
+export const FIXED_DT = 1 / 60;
+export const MAX_FRAME_DT = 0.05;
+
+// Player hitbox (slightly narrower than 32px tile for forgiving 1-tile clearances)
+export const PLAYER_WIDTH = 20;
+export const PLAYER_HEIGHT = 28;
+
+// Horizontal movement
+export const MAX_RUN_SPEED = 265;
+export const GROUND_ACCEL = 2400;
+export const GROUND_FRICTION = 2200;
+export const AIR_ACCEL = 1700;
+export const AIR_DRAG = 800;
+
+// Vertical movement & jumping
+export const JUMP_VEL = -580;
+export const GRAVITY_RISE = 1700;
+export const GRAVITY_FALL = 2650;
+export const MAX_FALL_SPEED = 680;
+export const VARIABLE_JUMP_CUT = 0.5;
+export const BOUNCE_MULTIPLIER = 1.35;
+export const BOUNCE_VEL = JUMP_VEL * BOUNCE_MULTIPLIER; // -783 px/s
+
+// Platformer feel safeguards
+export const COYOTE_TIME = 0.1; // 100ms
+export const WALL_COYOTE_TIME = 0.08; // 80ms
+export const JUMP_BUFFER_TIME = 0.1; // 100ms
+export const CORNER_CORRECTION_PX = 6;
+
+// Wall slide & wall jump
+export const WALL_SLIDE_MAX_SPEED = 110;
+export const WALL_JUMP_VY = -560;
+export const WALL_JUMP_VX = 300;
+export const WALL_JUMP_LOCK_TIME = 0.12; // 120ms
+
+// Air Dash (Celeste-inspired 8-directional burst, recharges on land/bounce/orb)
+export const DASH_SPEED = 540;
+export const DASH_DURATION = 0.145; // 145ms (~78px / 2.44 tiles)
+export const DASH_COOLDOWN = 0.18;
+export const DASH_END_SPEED_RATIO = 0.48;
+
+// Crumbling blocks & dash refill orbs
+export const CRUMBLE_DELAY = 0.48; // shakes before breaking
+export const CRUMBLE_RESPAWN = 2.2;
+export const DASH_ORB_RESPAWN = 2.0;
+
+// Dual-reality media (Oasis Water in Solar <-> Glacial Ice in Eclipse; Thermal Updrafts in Solar)
+export const ICE_ACCEL = 880;
+export const ICE_FRICTION = 260;
+export const WATER_GRAVITY = 380;
+export const WATER_MAX_FALL = 135;
+export const WATER_SWIM_VEL = -235;
+export const WATER_MAX_SPEED = 185;
+export const WATER_ACCEL = 1150;
+export const WATER_DRAG = 620;
+export const UPDRAFT_ACCEL = 2300;
+export const UPDRAFT_MAX_RISE = -280;
+
+// Scrolling camera
+export const CAMERA_LOOKAHEAD_X = 72;
+export const CAMERA_SMOOTH_X = 7.5;
+export const CAMERA_SMOOTH_Y = 6.5;
+
+// Phase shifting
+export const PHASE_COOLDOWN = 0.12; // 120ms
+export const PHASE_NUDGE_PX = 6;
+export const PHASE_SHOCKWAVE_DURATION = 0.18; // 180ms
+export const BOUNCE_COOLDOWN = 0.09;
+
+// Juice timings
+export const DEATH_DURATION = 0.22; // 220ms shatter + reform
+export const HITSTOP_DURATION = 0.03; // 30ms
+export const SHAKE_DECAY = 28;
+
+// Derived reachability constants (exported for level validator & tests)
+export const DERIVED_JUMP_APEX_PX = (JUMP_VEL * JUMP_VEL) / (2 * GRAVITY_RISE); // ~98.94px (3.09 tiles)
+export const DERIVED_JUMP_APEX_TILES = DERIVED_JUMP_APEX_PX / TILE_SIZE;
+export const DERIVED_BOUNCE_APEX_PX = (BOUNCE_VEL * BOUNCE_VEL) / (2 * GRAVITY_RISE); // ~180.32px (5.63 tiles)
+export const DERIVED_BOUNCE_APEX_TILES = DERIVED_BOUNCE_APEX_PX / TILE_SIZE;
+export const DERIVED_FLAT_AIRTIME_S =
+  Math.abs(JUMP_VEL) / GRAVITY_RISE + Math.sqrt((2 * DERIVED_JUMP_APEX_PX) / GRAVITY_FALL);
+export const DERIVED_FLAT_REACH_TILES = (MAX_RUN_SPEED * DERIVED_FLAT_AIRTIME_S) / TILE_SIZE; // ~5.09 tiles
+
+// Scarf ribbon
+export const SCARF_SEGMENTS = 8;
+export const SCARF_SEGMENT_LENGTH = 4.2;
+
+export const GAMEPAD_DEADZONE = 0.22;

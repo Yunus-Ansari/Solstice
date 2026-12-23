@@ -1,0 +1,309 @@
+import { useEffect, useRef } from 'react';
+import { Diamond, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Shuffle, User, Volume2, VolumeX } from 'lucide-react';
+import { SOUNDSCAPE_TRACKS } from '../audio/tracks';
+import { INTERNAL_HEIGHT, INTERNAL_WIDTH } from '../engine/constants';
+import type { Reality } from '../engine/types';
+import { getPalette } from '../render/palettes';
+import { drawParallaxBackdrop } from '../render/parallax';
+
+interface TitleScreenProps {
+  muted: boolean;
+  hasCustomLevels: boolean;
+  unlockedTrackCount: number;
+  totalShards: number;
+  isFullscreen: boolean;
+  username: string | null;
+  onPlay: () => void;
+  onPlayRandom: () => void;
+  onOpenLevels: () => void;
+  onOpenEditor: () => void;
+  onOpenSoundscapes: () => void;
+  onOpenStyles: () => void;
+  onOpenAccount: () => void;
+  onToggleFullscreen: () => void;
+  onToggleMute: () => void;
+}
+
+/**
+ * Full-bleed animated Solar/Eclipse title backdrop with periodic radial shockwaves
+ * sweeping organically across geometric temple silhouettes.
+ */
+export function TitleScreen({
+  muted,
+  hasCustomLevels,
+  unlockedTrackCount,
+  totalShards,
+  isFullscreen,
+  username,
+  onPlay,
+  onPlayRandom,
+  onOpenLevels,
+  onOpenEditor,
+  onOpenSoundscapes,
+  onOpenStyles,
+  onOpenAccount,
+  onToggleFullscreen,
+  onToggleMute,
+}: TitleScreenProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const solarBuf = document.createElement('canvas');
+    solarBuf.width = INTERNAL_WIDTH;
+    solarBuf.height = INTERNAL_HEIGHT;
+    const sCtx = solarBuf.getContext('2d')!;
+
+    const eclipseBuf = document.createElement('canvas');
+    eclipseBuf.width = INTERNAL_WIDTH;
+    eclipseBuf.height = INTERNAL_HEIGHT;
+    const eCtx = eclipseBuf.getContext('2d')!;
+
+    let rafId = 0;
+    let time = 0;
+    let last = performance.now();
+    let reality: Reality = 'solar';
+    let waveActive = false;
+    let waveElapsed = 0;
+    let waveTimer = 3.2;
+    const waveDuration = 1.45;
+
+    const renderFrame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      time += dt;
+
+      const driftX = INTERNAL_WIDTH / 2 + Math.sin(time * 0.28) * 140;
+      const driftY = INTERNAL_HEIGHT / 2 + Math.cos(time * 0.21) * 55;
+
+      if (!waveActive) {
+        waveTimer -= dt;
+        if (waveTimer <= 0) {
+          waveActive = true;
+          waveElapsed = 0;
+        }
+      } else {
+        waveElapsed += dt;
+        if (waveElapsed >= waveDuration) {
+          waveActive = false;
+          reality = reality === 'solar' ? 'eclipse' : 'solar';
+          waveTimer = 3.6;
+        }
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.round(INTERNAL_WIDTH * dpr);
+      const targetH = Math.round(INTERNAL_HEIGHT * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      if (waveActive) {
+        const from: Reality = reality;
+        const to: Reality = reality === 'solar' ? 'eclipse' : 'solar';
+
+        drawParallaxBackdrop(sCtx, getPalette(from), from, time, driftX, driftY);
+        drawParallaxBackdrop(eCtx, getPalette(to), to, time, driftX, driftY);
+
+        ctx.drawImage(solarBuf, 0, 0);
+
+        const p = Math.min(1, waveElapsed / waveDuration);
+        const eased = 1 - Math.pow(1 - p, 2.5);
+        const r = eased * 780;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(INTERNAL_WIDTH / 2, INTERNAL_HEIGHT * 0.34, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(eclipseBuf, 0, 0);
+        ctx.restore();
+
+        const rim = to === 'solar' ? '#FFD166' : '#38F2E6';
+        ctx.save();
+        ctx.strokeStyle = rim;
+        ctx.lineWidth = Math.max(1.5, (1 - p) * 5);
+        ctx.globalAlpha = Math.max(0, 1 - p * 0.85);
+        ctx.shadowColor = rim;
+        ctx.shadowBlur = 22;
+        ctx.beginPath();
+        ctx.arc(INTERNAL_WIDTH / 2, INTERNAL_HEIGHT * 0.34, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        drawParallaxBackdrop(ctx, getPalette(reality), reality, time, driftX, driftY);
+      }
+
+      // Soft ambient floating motes
+      const pal = getPalette(reality);
+      ctx.fillStyle = pal.moteColor;
+      for (let i = 0; i < 28; i++) {
+        const mx = ((i * 97 + time * 11 * (i % 2 === 0 ? 1 : -0.6)) % INTERNAL_WIDTH + INTERNAL_WIDTH) % INTERNAL_WIDTH;
+        const my = ((i * 61 - time * (10 + (i % 5) * 3)) % INTERNAL_HEIGHT + INTERNAL_HEIGHT) % INTERNAL_HEIGHT;
+        ctx.globalAlpha = 0.22 + 0.3 * Math.abs(Math.sin(time + i));
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.5 + (i % 3) * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.restore();
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 h-full w-full object-cover"
+      />
+
+      {/* Account pill top-left */}
+      <button
+        onClick={onOpenAccount}
+        aria-label="Open account"
+        className="absolute top-4 left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
+      >
+        <User className="h-3.5 w-3.5 text-[#38F2E6]" />
+        {username ? username : 'Sign In'}
+      </button>
+
+      {/* Styles, Audio & Soundscapes top-right */}
+      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+        <button
+          onClick={onOpenStyles}
+          aria-label="Open traveler styles"
+          className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/30 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166]"
+        >
+          <Palette className="h-3.5 w-3.5 text-[#FFD166]" />
+          <Diamond className="h-3 w-3 fill-[#FFD166]/70 text-[#FFD166]" />
+          {totalShards}
+        </button>
+        <button
+          onClick={onOpenSoundscapes}
+          aria-label="Open soundscapes"
+          className="flex items-center gap-1.5 rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
+        >
+          <Music className="h-3.5 w-3.5 text-[#38F2E6]" />
+          {unlockedTrackCount}/{SOUNDSCAPE_TRACKS.length}
+        </button>
+        <button
+          onClick={onToggleFullscreen}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen (Hide browser bars)'}
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/48 text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166]"
+        >
+          {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+        </button>
+        <button
+          onClick={onToggleMute}
+          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/45 text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
+        >
+          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+        </button>
+      </div>
+
+      {/* Center hero lockup with soft dark atmospheric scrim so text stays razor-crisp over the bright Solar sun */}
+      <div
+        className="pointer-events-none absolute inset-0 z-[5]"
+        style={{
+          background:
+            'radial-gradient(ellipse 56% 52% at 50% 50%, rgba(11, 14, 29, 0.72) 0%, rgba(11, 14, 29, 0.38) 54%, rgba(11, 14, 29, 0) 100%)',
+        }}
+      />
+
+      <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center">
+        <div className="mb-3 flex items-center gap-3 text-[11px] font-mono-tech font-semibold uppercase tracking-[0.38em] text-[#FFF3D6]/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+          <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#FFD166]/85" />
+          Dual-Reality Precision Platformer
+          <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#38F2E6]/85" />
+        </div>
+
+        <h1 className="font-display animate-solstice-float bg-gradient-to-b from-[#FFF7DF] via-[#FFD166] to-[#38F2E6] bg-clip-text text-6xl font-extrabold tracking-[0.22em] text-transparent drop-shadow-[0_8px_28px_rgba(0,0,0,0.9)] sm:text-7xl md:text-8xl">
+          SOLSTICE
+        </h1>
+
+        <p className="mt-4 max-w-md text-sm font-medium tracking-wide text-[#FFF3D6]/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+          Shift instantaneously between <span className="font-semibold text-[#FFD166]">Solar</span> and{' '}
+          <span className="font-semibold text-[#38F2E6]">Eclipse</span>. Turn lethal spikes into springs.
+          Defy the lock.
+        </p>
+
+        {/* Actions */}
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+          <button
+            onClick={onPlay}
+            className="group flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#FFD166] to-[#E6A94B] px-7 py-3 text-sm font-bold uppercase tracking-[0.18em] text-[#1D1214] shadow-[0_0_32px_rgba(255,209,102,0.45)] transition hover:scale-105 hover:brightness-110 active:scale-95"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            Play
+          </button>
+
+          <button
+            onClick={onPlayRandom}
+            className="flex items-center gap-2 rounded-full border border-[#C4B5FD]/45 bg-[#0B0E1D]/60 px-5 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#EDE9FE] backdrop-blur-md transition hover:scale-105 hover:border-[#C4B5FD]/80 hover:bg-[#191533]/80 active:scale-95"
+          >
+            <Shuffle className="h-4 w-4 text-[#C4B5FD]" />
+            Random
+          </button>
+
+          <button
+            onClick={onOpenLevels}
+            className="flex items-center gap-2 rounded-full border border-[#FFF3D6]/30 bg-[#0B0E1D]/55 px-5 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#FFF3D6] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/65 hover:bg-[#161B33]/75 active:scale-95"
+          >
+            <Layers className="h-4 w-4 text-[#FFD166]" />
+            Levels{hasCustomLevels ? ' +' : ''}
+          </button>
+
+          <button
+            onClick={onOpenEditor}
+            className="flex items-center gap-2 rounded-full border border-[#38F2E6]/35 bg-[#0B0E1D]/55 px-5 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/80 hover:bg-[#161B33]/75 active:scale-95"
+          >
+            <Grid3x3 className="h-4 w-4 text-[#38F2E6]" />
+            Editor
+          </button>
+        </div>
+
+        {/* Subtle keycap strip */}
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-mono-tech text-[#FFF3D6]/60">
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
+              WASD
+            </kbd>
+            Move
+          </span>
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
+              SPACE
+            </kbd>
+            Jump
+          </span>
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-[#38F2E6]/35 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px] text-[#38F2E6]">
+              SHIFT
+            </kbd>
+            Phase Shift
+          </span>
+          <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
+              R
+            </kbd>
+            Retry
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

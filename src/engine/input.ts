@@ -1,0 +1,363 @@
+import { GAMEPAD_DEADZONE } from './constants';
+import type { InputState } from './types';
+
+const JUMP_KEYS = new Set(['Space', 'KeyZ', 'KeyW', 'ArrowUp']);
+const SHIFT_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyX', 'KeyJ', 'KeyK']);
+const DASH_KEYS = new Set(['KeyC', 'KeyL', 'KeyE']);
+const LEFT_KEYS = new Set(['ArrowLeft', 'KeyA']);
+const RIGHT_KEYS = new Set(['ArrowRight', 'KeyD']);
+const UP_KEYS = new Set(['ArrowUp', 'KeyW']);
+const DOWN_KEYS = new Set(['ArrowDown', 'KeyS']);
+const RESTART_KEYS = new Set(['KeyR']);
+const PAUSE_KEYS = new Set(['Escape', 'KeyP']);
+
+export class InputManager {
+  private keysHeld = new Set<string>();
+  private jumpQueued = false;
+  private jumpReleaseQueued = false;
+  private dashQueued = false;
+  private shiftQueued = false;
+  private restartQueued = false;
+  private pauseQueued = false;
+  private anyActionQueued = false;
+
+  // Gamepad edge tracking
+  private gpJumpWasHeld = false;
+  private gpDashWasHeld = false;
+  private gpShiftWasHeld = false;
+  private gpRestartWasHeld = false;
+  private gpPauseWasHeld = false;
+  public gamepadConnected = false;
+
+  private boundKeyDown: (e: KeyboardEvent) => void;
+  private boundKeyUp: (e: KeyboardEvent) => void;
+  private boundBlur: () => void;
+  private boundGpConnected: () => void;
+  private boundGpDisconnected: () => void;
+
+  // Touch virtual control state (for mobile/tablets)
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchJumpHeld = false;
+  private touchJumpWasHeld = false;
+  private touchDashHeld = false;
+  private touchDashWasHeld = false;
+  private touchShiftHeld = false;
+  private touchShiftWasHeld = false;
+
+  private enabled = true;
+  private onUserGesture?: () => void;
+
+  constructor(onUserGesture?: () => void) {
+    this.onUserGesture = onUserGesture;
+    this.boundKeyDown = this.handleKeyDown.bind(this);
+    this.boundKeyUp = this.handleKeyUp.bind(this);
+    this.boundBlur = this.handleBlur.bind(this);
+    this.boundGpConnected = () => {
+      this.gamepadConnected = true;
+    };
+    this.boundGpDisconnected = () => {
+      this.refreshGamepadConnection();
+    };
+  }
+
+  public attach(): void {
+    window.addEventListener('keydown', this.boundKeyDown, { passive: false });
+    window.addEventListener('keyup', this.boundKeyUp);
+    window.addEventListener('blur', this.boundBlur);
+    window.addEventListener('gamepadconnected', this.boundGpConnected);
+    window.addEventListener('gamepaddisconnected', this.boundGpDisconnected);
+    this.refreshGamepadConnection();
+  }
+
+  public detach(): void {
+    window.removeEventListener('keydown', this.boundKeyDown);
+    window.removeEventListener('keyup', this.boundKeyUp);
+    window.removeEventListener('blur', this.boundBlur);
+    window.removeEventListener('gamepadconnected', this.boundGpConnected);
+    window.removeEventListener('gamepaddisconnected', this.boundGpDisconnected);
+  }
+
+  public setTouchInput(partial: {
+    moveX?: number;
+    moveY?: number;
+    jumpHeld?: boolean;
+    dashHeld?: boolean;
+    shiftHeld?: boolean;
+  }): void {
+    this.onUserGesture?.();
+    if (partial.moveX !== undefined) this.touchMoveX = partial.moveX;
+    if (partial.moveY !== undefined) this.touchMoveY = partial.moveY;
+    if (partial.jumpHeld !== undefined) this.touchJumpHeld = partial.jumpHeld;
+    if (partial.dashHeld !== undefined) this.touchDashHeld = partial.dashHeld;
+    if (partial.shiftHeld !== undefined) this.touchShiftHeld = partial.shiftHeld;
+  }
+
+  public clearTouchInput(): void {
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchJumpHeld = false;
+    this.touchDashHeld = false;
+    this.touchShiftHeld = false;
+    this.touchJumpWasHeld = false;
+    this.touchDashWasHeld = false;
+    this.touchShiftWasHeld = false;
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.clearQueues();
+    }
+  }
+
+  public clearQueues(): void {
+    this.jumpQueued = false;
+    this.jumpReleaseQueued = false;
+    this.dashQueued = false;
+    this.shiftQueued = false;
+    this.restartQueued = false;
+    this.pauseQueued = false;
+    this.anyActionQueued = false;
+  }
+
+  private refreshGamepadConnection(): void {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) {
+      this.gamepadConnected = false;
+      return;
+    }
+    const pads = navigator.getGamepads();
+    this.gamepadConnected = Array.from(pads).some((p) => p !== null);
+  }
+
+  private isTypingInField(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    this.onUserGesture?.();
+
+    if (this.isTypingInField(e.target)) return;
+
+    const code = e.code;
+    if (
+      this.enabled &&
+      (code === 'Space' || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight')
+    ) {
+      e.preventDefault();
+    }
+
+    const isFresh = !this.keysHeld.has(code);
+    this.keysHeld.add(code);
+
+    if (!this.enabled) return;
+
+    if (isFresh) {
+      if (JUMP_KEYS.has(code)) {
+        this.jumpQueued = true;
+        this.anyActionQueued = true;
+      }
+      if (DASH_KEYS.has(code)) {
+        this.dashQueued = true;
+        this.anyActionQueued = true;
+      }
+      if (SHIFT_KEYS.has(code)) {
+        this.shiftQueued = true;
+        this.anyActionQueued = true;
+      }
+      if (RESTART_KEYS.has(code)) {
+        this.restartQueued = true;
+      }
+      if (PAUSE_KEYS.has(code)) {
+        this.pauseQueued = true;
+      }
+      if (LEFT_KEYS.has(code) || RIGHT_KEYS.has(code)) {
+        this.anyActionQueued = true;
+      }
+    }
+  }
+
+  private handleKeyUp(e: KeyboardEvent): void {
+    const code = e.code;
+    this.keysHeld.delete(code);
+    if (this.enabled && JUMP_KEYS.has(code)) {
+      const stillHoldingJump = Array.from(JUMP_KEYS).some((k) => this.keysHeld.has(k));
+      if (!stillHoldingJump) {
+        this.jumpReleaseQueued = true;
+      }
+    }
+  }
+
+  private handleBlur(): void {
+    this.keysHeld.clear();
+    this.clearQueues();
+  }
+
+  private readGamepad(): {
+    moveX: number;
+    moveY: number;
+    jumpHeld: boolean;
+    jumpPressed: boolean;
+    jumpReleased: boolean;
+    dashPressed: boolean;
+    shiftPressed: boolean;
+    restartPressed: boolean;
+    pausePressed: boolean;
+  } {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) {
+      return {
+        moveX: 0,
+        moveY: 0,
+        jumpHeld: false,
+        jumpPressed: false,
+        jumpReleased: false,
+        dashPressed: false,
+        shiftPressed: false,
+        restartPressed: false,
+        pausePressed: false,
+      };
+    }
+
+    const pads = navigator.getGamepads();
+    const pad = Array.from(pads).find((p) => p !== null && p.connected);
+    this.gamepadConnected = Boolean(pad);
+
+    if (!pad) {
+      this.gpJumpWasHeld = false;
+      this.gpDashWasHeld = false;
+      this.gpShiftWasHeld = false;
+      this.gpRestartWasHeld = false;
+      this.gpPauseWasHeld = false;
+      return {
+        moveX: 0,
+        moveY: 0,
+        jumpHeld: false,
+        jumpPressed: false,
+        jumpReleased: false,
+        dashPressed: false,
+        shiftPressed: false,
+        restartPressed: false,
+        pausePressed: false,
+      };
+    }
+
+    let moveX = 0;
+    let moveY = 0;
+    const axisX = pad.axes[0] ?? 0;
+    const axisY = pad.axes[1] ?? 0;
+    if (Math.abs(axisX) > GAMEPAD_DEADZONE) {
+      const sign = Math.sign(axisX);
+      moveX = sign * Math.min(1, (Math.abs(axisX) - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE));
+    }
+    if (Math.abs(axisY) > GAMEPAD_DEADZONE) {
+      const sign = Math.sign(axisY);
+      moveY = sign * Math.min(1, (Math.abs(axisY) - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE));
+    }
+    if (pad.buttons[14]?.pressed) moveX = -1;
+    if (pad.buttons[15]?.pressed) moveX = 1;
+    if (pad.buttons[12]?.pressed) moveY = -1;
+    if (pad.buttons[13]?.pressed) moveY = 1;
+
+    const jumpHeld = Boolean(pad.buttons[0]?.pressed);
+    const dashHeld = Boolean(pad.buttons[6]?.pressed || pad.buttons[4]?.pressed); // LT / LB
+    const shiftHeld = Boolean(
+      pad.buttons[1]?.pressed ||
+        pad.buttons[2]?.pressed ||
+        pad.buttons[5]?.pressed ||
+        pad.buttons[7]?.pressed
+    );
+    const restartHeld = Boolean(pad.buttons[3]?.pressed);
+    const pauseHeld = Boolean(pad.buttons[9]?.pressed);
+
+    const jumpPressed = jumpHeld && !this.gpJumpWasHeld;
+    const jumpReleased = !jumpHeld && this.gpJumpWasHeld;
+    const dashPressed = dashHeld && !this.gpDashWasHeld;
+    const shiftPressed = shiftHeld && !this.gpShiftWasHeld;
+    const restartPressed = restartHeld && !this.gpRestartWasHeld;
+    const pausePressed = pauseHeld && !this.gpPauseWasHeld;
+
+    this.gpJumpWasHeld = jumpHeld;
+    this.gpDashWasHeld = dashHeld;
+    this.gpShiftWasHeld = shiftHeld;
+    this.gpRestartWasHeld = restartHeld;
+    this.gpPauseWasHeld = pauseHeld;
+
+    if (jumpPressed || dashPressed || shiftPressed || Math.abs(moveX) > 0.1) {
+      this.onUserGesture?.();
+    }
+
+    return {
+      moveX,
+      moveY,
+      jumpHeld,
+      jumpPressed,
+      jumpReleased,
+      dashPressed,
+      shiftPressed,
+      restartPressed,
+      pausePressed,
+    };
+  }
+
+  public consumeTick(): InputState {
+    const left = Array.from(LEFT_KEYS).some((k) => this.keysHeld.has(k));
+    const right = Array.from(RIGHT_KEYS).some((k) => this.keysHeld.has(k));
+    const up = Array.from(UP_KEYS).some((k) => this.keysHeld.has(k));
+    const down = Array.from(DOWN_KEYS).some((k) => this.keysHeld.has(k));
+    const kbMoveX = (right ? 1 : 0) - (left ? 1 : 0);
+    const kbMoveY = (down ? 1 : 0) - (up ? 1 : 0);
+    const kbJumpHeld = Array.from(JUMP_KEYS).some((k) => this.keysHeld.has(k));
+
+    const touchJumpPressed = this.touchJumpHeld && !this.touchJumpWasHeld;
+    const touchJumpReleased = !this.touchJumpHeld && this.touchJumpWasHeld;
+    const touchDashPressed = this.touchDashHeld && !this.touchDashWasHeld;
+    const touchShiftPressed = this.touchShiftHeld && !this.touchShiftWasHeld;
+    this.touchJumpWasHeld = this.touchJumpHeld;
+    this.touchDashWasHeld = this.touchDashHeld;
+    this.touchShiftWasHeld = this.touchShiftHeld;
+
+    const gp = this.readGamepad();
+    const moveX =
+      Math.abs(kbMoveX) > 0
+        ? kbMoveX
+        : Math.abs(this.touchMoveX) > 0
+        ? this.touchMoveX
+        : gp.moveX;
+    const moveY =
+      Math.abs(kbMoveY) > 0
+        ? kbMoveY
+        : Math.abs(this.touchMoveY) > 0
+        ? this.touchMoveY
+        : gp.moveY;
+    const jumpHeld = kbJumpHeld || this.touchJumpHeld || gp.jumpHeld;
+    const jumpPressed = this.jumpQueued || touchJumpPressed || gp.jumpPressed;
+    const jumpReleased = this.jumpReleaseQueued || touchJumpReleased || gp.jumpReleased;
+    const dashPressed = this.dashQueued || touchDashPressed || gp.dashPressed;
+    const shiftPressed = this.shiftQueued || touchShiftPressed || gp.shiftPressed;
+    const restartPressed = this.restartQueued || gp.restartPressed;
+    const pausePressed = this.pauseQueued || gp.pausePressed;
+    const anyActionPressed =
+      this.anyActionQueued ||
+      jumpPressed ||
+      dashPressed ||
+      shiftPressed ||
+      Math.abs(moveX) > 0.1;
+
+    this.clearQueues();
+
+    return {
+      moveX,
+      moveY,
+      jumpHeld,
+      jumpPressed,
+      jumpReleased,
+      dashPressed,
+      shiftPressed,
+      restartPressed,
+      pausePressed,
+      anyActionPressed,
+    };
+  }
+}

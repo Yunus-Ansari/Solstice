@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #070914;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+}
+
+.font-mono-tech {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes solstice-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-solstice-float {
+  animation: solstice-float 3.6s ease-in-out infinite;
+}
+
+@keyframes solstice-pulse-border {
+  0%, 100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-solstice-pulse {
+  animation: solstice-pulse-border 2.2s ease-in-out infinite;
+}
+
+/* Custom sleek scrollbars for editor & level select */
+.solstice-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.solstice-scroll::-webkit-scrollbar-track {
+  background: rgba(11, 14, 29, 0.5);
+}
+.solstice-scroll::-webkit-scrollbar-thumb {
+  background: rgba(230, 194, 139, 0.35);
+  border-radius: 999px;
+}
+.solstice-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 242, 230, 0.55);
+}

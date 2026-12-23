@@ -1,0 +1,191 @@
+import { DEFAULT_TRACK_ID } from '../audio/tracks';
+import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
+import type { FullLocalSave } from './storage';
+
+export interface CloudUser {
+  id: string;
+  username: string;
+  email: string;
+}
+
+const MEDAL_RANK: Record<MedalTier, number> = {
+  none: 0,
+  bronze: 1,
+  eclipse: 2,
+  solar: 3,
+};
+
+/**
+ * Lossless merge of local guest progress and cloud progress so players
+ * NEVER lose a single medal, shard, Soundscape relic, or custom level
+ * when switching between PC and phone!
+ */
+export function mergeSaves(
+  local: FullLocalSave,
+  cloud: Partial<FullLocalSave> | null
+): FullLocalSave {
+  if (!cloud) return local;
+
+  const mergedRecords: Record<string, LevelRecord> = { ...local.records };
+  const mergedGhosts: Record<string, GhostFrame[]> = { ...local.ghosts };
+
+  for (const [id, cRec] of Object.entries(cloud.records ?? {})) {
+    const lRec = mergedRecords[id];
+    if (!lRec) {
+      mergedRecords[id] = cRec;
+      if (cloud.ghosts?.[id]) mergedGhosts[id] = cloud.ghosts[id];
+      continue;
+    }
+    const cloudBetterTime =
+      cRec.bestTimeMs !== null &&
+      (lRec.bestTimeMs === null || cRec.bestTimeMs < lRec.bestTimeMs);
+    const bestTimeMs = cloudBetterTime ? cRec.bestTimeMs : lRec.bestTimeMs;
+    const lowestDeaths =
+      lRec.lowestDeaths === null
+        ? cRec.lowestDeaths
+        : cRec.lowestDeaths === null
+        ? lRec.lowestDeaths
+        : Math.min(lRec.lowestDeaths, cRec.lowestDeaths);
+    const bestMedal: MedalTier =
+      MEDAL_RANK[cRec.medal ?? 'none'] > MEDAL_RANK[lRec.medal ?? 'none']
+        ? cRec.medal ?? 'bronze'
+        : lRec.medal ?? 'bronze';
+
+    mergedRecords[id] = {
+      bestTimeMs,
+      lowestDeaths,
+      maxShardsCollected: Math.max(lRec.maxShardsCollected ?? 0, cRec.maxShardsCollected ?? 0),
+      totalShards: Math.max(lRec.totalShards ?? 0, cRec.totalShards ?? 0),
+      completed: Boolean(lRec.completed || cRec.completed),
+      flawless: Boolean(lRec.flawless || cRec.flawless),
+      medal: bestMedal,
+    };
+
+    if (cloudBetterTime && cloud.ghosts?.[id]) {
+      mergedGhosts[id] = cloud.ghosts[id];
+    }
+  }
+
+  const unlockedTracks = Array.from(
+    new Set([DEFAULT_TRACK_ID, ...local.unlockedTracks, ...(cloud.unlockedTracks ?? [])])
+  );
+
+  // Merge custom levels by ID (prefer local draft on collision)
+  const levelMap = new Map<string, LevelData>();
+  for (const lvl of cloud.customLevels ?? []) {
+    if (lvl && lvl.id) levelMap.set(lvl.id, { ...lvl, isCustom: true });
+  }
+  for (const lvl of local.customLevels) {
+    if (lvl && lvl.id) levelMap.set(lvl.id, { ...lvl, isCustom: true });
+  }
+
+  return {
+    records: mergedRecords,
+    unlockedTracks,
+    activeTrackId: unlockedTracks.includes(local.activeTrackId)
+      ? local.activeTrackId
+      : cloud.activeTrackId ?? DEFAULT_TRACK_ID,
+    activeStyleId: local.activeStyleId !== 'classic'
+      ? local.activeStyleId
+      : cloud.activeStyleId ?? 'classic',
+    volume: local.volume ?? cloud.volume ?? 0.85,
+    customLevels: Array.from(levelMap.values()),
+    ghosts: mergedGhosts,
+  };
+}
+
+export async function fetchCloudSession(): Promise<{
+  user: CloudUser | null;
+  save: Partial<FullLocalSave> | null;
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'include' });
+    if (!res.ok) {
+      return { user: null, save: null };
+    }
+    const data = (await res.json()) as {
+      user: CloudUser | null;
+      save: Partial<FullLocalSave> | null;
+    };
+    return { user: data.user ?? null, save: data.save ?? null };
+  } catch {
+    return { user: null, save: null };
+  }
+}
+
+export async function registerCloudAccount(
+  username: string,
+  email: string,
+  password: string,
+  initialSave: FullLocalSave
+): Promise<{ user?: CloudUser; save?: Partial<FullLocalSave> | null; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ username, email, password, initialSave }),
+    });
+    const data = (await res.json()) as {
+      user?: CloudUser;
+      save?: Partial<FullLocalSave> | null;
+      error?: string;
+    };
+    if (!res.ok) return { error: data.error ?? 'Could not create account.' };
+    return data;
+  } catch {
+    return { error: 'Network error — could not reach server.' };
+  }
+}
+
+export async function loginCloudAccount(
+  identifier: string,
+  password: string
+): Promise<{ user?: CloudUser; save?: Partial<FullLocalSave> | null; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ identifier, password }),
+    });
+    const data = (await res.json()) as {
+      user?: CloudUser;
+      save?: Partial<FullLocalSave> | null;
+      error?: string;
+    };
+    if (!res.ok) return { error: data.error ?? 'Invalid credentials.' };
+    return data;
+  } catch {
+    return { error: 'Network error — could not reach server.' };
+  }
+}
+
+export async function logoutCloudAccount(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+  } catch {
+    // Ignore
+  }
+}
+
+export async function pushCloudSave(
+  save: FullLocalSave
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/save', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(save),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: data.error ?? 'Sync failed.' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Offline — saved locally.' };
+  }
+}

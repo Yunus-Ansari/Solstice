@@ -1,0 +1,906 @@
+import { createCamera, snapCameraToPlayer, updateCamera, type CameraState } from './camera';
+import {
+  CRUMBLE_DELAY,
+  CRUMBLE_RESPAWN,
+  DASH_ORB_RESPAWN,
+  DEATH_DURATION,
+  HITSTOP_DURATION,
+  PHASE_SHOCKWAVE_DURATION,
+  SHAKE_DECAY,
+  TILE_SIZE,
+} from './constants';
+import { createEnemiesFromLevel, resetEnemies, stepEnemies } from './enemies';
+import { ParticleSystem } from './particles';
+import { createPlayerAt, findSpawnTile, stepPlayerPhysics, updateScarf } from './physics';
+import type {
+  Afterimage,
+  CrumbleBlockState,
+  DashOrbState,
+  EnemyProjectile,
+  EnemyState,
+  GameMode,
+  GameSnapshot,
+  GhostFrame,
+  InputState,
+  LevelData,
+  LevelRecord,
+  MedalTier,
+  PlayerState,
+  Reality,
+  ShardCoord,
+  ShockwaveState,
+} from './types';
+
+export interface SoundHooks {
+  onJump?: () => void;
+  onWallJump?: () => void;
+  onDash?: () => void;
+  onLand?: (impact: number) => void;
+  onBounce?: () => void;
+  onCrumble?: () => void;
+  onOrbRefill?: () => void;
+  onPhaseDodge?: () => void;
+  onCheckpoint?: () => void;
+  onSplash?: () => void;
+  onTurretFire?: () => void;
+  onEnvironment?: (inWater: boolean, flowIntensity: number) => void;
+  onShift?: (toReality: Reality) => void;
+  onShiftDenied?: () => void;
+  onShard?: (collected: number, total: number) => void;
+  onRelic?: (relicTrackId: string) => {
+    trackName: string;
+    mood: string;
+    accent: string;
+    unlockedTracks: string[];
+    isNew: boolean;
+  } | null;
+  onDeath?: (cause: string) => void;
+  onComplete?: () => void;
+  onSetReality?: (reality: Reality) => void;
+}
+
+export interface LevelCompletionInfo {
+  level: LevelData;
+  timeMs: number;
+  deaths: number;
+  shardsCollected: number;
+  totalShards: number;
+  ghostFrames: GhostFrame[];
+}
+
+export interface InterpolatedGhost {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  reality: Reality;
+}
+
+const GHOST_SAMPLE_INTERVAL_MS = 100; // ~10Hz compact recording
+const MAX_GHOST_SAMPLES = 320;
+
+export class GameSimulation {
+  public mode: GameMode = 'playing';
+  public level: LevelData;
+  public levelIndex = 0;
+  public totalCampaignLevels = 5;
+  public fromEditor = false;
+
+  public realityRef: { value: Reality } = { value: 'solar' };
+  public player: PlayerState;
+  public shards: ShardCoord[] = [];
+  public crumbleMap = new Map<string, CrumbleBlockState>();
+  public dashOrbs: DashOrbState[] = [];
+  public enemies: EnemyState[] = [];
+  public projectiles: EnemyProjectile[] = [];
+  public camera: CameraState = { x: 0, y: 0, lookX: 0 };
+  public activeCheckpointKey: string | null = null;
+  public afterimages: Afterimage[] = [];
+  private afterimageTimer = 0;
+  public relicCoord: { col: number; row: number } | null = null;
+  public relicCollected = false;
+  public relicAlreadyOwned = false;
+  public relicToast: {
+    trackId: string;
+    trackName: string;
+    mood: string;
+    accent: string;
+  } | null = null;
+  private relicToastTimer = 0;
+
+  public particles = new ParticleSystem();
+
+  public shockwave: ShockwaveState = {
+    active: false,
+    originX: 480,
+    originY: 270,
+    fromReality: 'solar',
+    toReality: 'eclipse',
+    elapsed: 0,
+    duration: PHASE_SHOCKWAVE_DURATION,
+  };
+
+  public time = 0;
+  public timerMs = 0;
+  public timerRunning = false;
+  public hasMovedThisLevel = false;
+  public deaths = 0;
+  public hitstopTimer = 0;
+  public shakeIntensity = 0;
+  public shakeDirX = 0;
+  public shakeDirY = 0;
+  public portalEmitTimer = 0;
+  public firstLevelHintAlpha = 1;
+  public muted = false;
+  public volume = 0.85;
+  public activeTrackId = 'dawn-sanctum';
+  public activeStyleId = 'classic';
+  public unlockedTracks: string[] = ['dawn-sanctum'];
+  public fps = 60;
+  public gamepadConnected = false;
+
+  // Completion & personal best ghost replay
+  public isNewBestTime = false;
+  public isNewLowestDeaths = false;
+  public bestTimeMs: number | null = null;
+  public lowestDeaths: number | null = null;
+  public medal: MedalTier = 'none';
+  public bestGhost: GhostFrame[] = [];
+  private currentGhost: GhostFrame[] = [];
+  private lastGhostSampleMs = -999;
+
+  private soundHooks: SoundHooks;
+  private onSnapshot?: (snap: GameSnapshot) => void;
+  private onLevelComplete?: (info: LevelCompletionInfo) => {
+    record: LevelRecord;
+    isNewBestTime: boolean;
+    isNewLowestDeaths: boolean;
+    medal?: MedalTier;
+  };
+  private snapshotTimer = 0;
+  private spawnCol = 2;
+  private spawnRow = 14;
+  private initialSpawnCol = 2;
+  private exitCol = 27;
+  private checkpointCols: number[] = [];
+  private portalCoords: Array<{ x: number; y: number }> = [];
+
+  constructor(
+    initialLevel: LevelData,
+    options?: {
+      initialMode?: GameMode;
+      soundHooks?: SoundHooks;
+      onSnapshot?: (snap: GameSnapshot) => void;
+      onLevelComplete?: (info: LevelCompletionInfo) => {
+        record: LevelRecord;
+        isNewBestTime: boolean;
+        isNewLowestDeaths: boolean;
+        medal?: MedalTier;
+      };
+    }
+  ) {
+    this.level = initialLevel;
+    this.mode = options?.initialMode ?? 'playing';
+    this.soundHooks = options?.soundHooks ?? {};
+    this.onSnapshot = options?.onSnapshot;
+    this.onLevelComplete = options?.onLevelComplete;
+    this.player = createPlayerAt(2, 14);
+    this.loadLevel(initialLevel, { mode: this.mode });
+  }
+
+  public get reality(): Reality {
+    return this.realityRef.value;
+  }
+
+  public setSoundHooks(hooks: SoundHooks): void {
+    this.soundHooks = hooks;
+  }
+
+  public setAudioState(activeTrackId: string, unlockedTracks: string[]): void {
+    this.activeTrackId = activeTrackId;
+    this.unlockedTracks = unlockedTracks;
+    this.relicAlreadyOwned = Boolean(
+      this.level.audioRelicId && unlockedTracks.includes(this.level.audioRelicId)
+    );
+    this.emitSnapshot();
+  }
+
+  public loadLevel(
+    level: LevelData,
+    opts?: {
+      mode?: GameMode;
+      levelIndex?: number;
+      totalCampaignLevels?: number;
+      fromEditor?: boolean;
+      record?: LevelRecord | null;
+      ghost?: GhostFrame[];
+      unlockedTracks?: string[];
+      activeTrackId?: string;
+    }
+  ): void {
+    this.level = level;
+    if (opts?.mode) this.mode = opts.mode;
+    if (opts?.levelIndex !== undefined) this.levelIndex = opts.levelIndex;
+    if (opts?.totalCampaignLevels !== undefined) {
+      this.totalCampaignLevels = opts.totalCampaignLevels;
+    }
+    if (opts?.fromEditor !== undefined) this.fromEditor = opts.fromEditor;
+    if (opts?.unlockedTracks) this.unlockedTracks = opts.unlockedTracks;
+    if (opts?.activeTrackId) this.activeTrackId = opts.activeTrackId;
+
+    const spawn = findSpawnTile(level);
+    this.spawnCol = spawn.col;
+    this.spawnRow = spawn.row;
+    this.initialSpawnCol = spawn.col;
+    this.exitCol = level.cols - 3;
+    this.checkpointCols = [];
+
+    this.realityRef.value = level.startingReality;
+    this.player = createPlayerAt(this.spawnCol, this.spawnRow);
+    this.shards = [];
+    this.crumbleMap.clear();
+    this.dashOrbs = [];
+    this.enemies = createEnemiesFromLevel(level);
+    this.projectiles = [];
+    this.activeCheckpointKey = null;
+    this.afterimages = [];
+    this.camera = createCamera(level, this.player);
+    this.portalCoords = [];
+    this.relicCoord = null;
+    this.relicCollected = false;
+    this.relicAlreadyOwned = Boolean(
+      level.audioRelicId && this.unlockedTracks.includes(level.audioRelicId)
+    );
+    this.relicToast = null;
+    this.relicToastTimer = 0;
+
+    for (let r = 0; r < level.rows; r++) {
+      for (let c = 0; c < level.cols; c++) {
+        const t = level.tiles[r][c];
+        if (t === 'SHARD_SOLAR' || t === 'SHARD_ECLIPSE' || t === 'SHARD_UNIVERSAL') {
+          this.shards.push({
+            key: `${c},${r}`,
+            col: c,
+            row: r,
+            tile: t,
+            collected: false,
+            bobOffset: (c * 0.7 + r * 1.1) % (Math.PI * 2),
+          });
+        } else if (t === 'EXIT_PORTAL') {
+          this.exitCol = c;
+          this.portalCoords.push({
+            x: c * TILE_SIZE + TILE_SIZE / 2,
+            y: r * TILE_SIZE + TILE_SIZE / 2,
+          });
+        } else if (t === 'CHECKPOINT') {
+          this.checkpointCols.push(c);
+        } else if (t === 'CRUMBLE_BLOCK') {
+          const key = `${c},${r}`;
+          this.crumbleMap.set(key, { key, col: c, row: r, state: 'solid', timer: 0 });
+        } else if (t === 'DASH_ORB') {
+          this.dashOrbs.push({
+            key: `${c},${r}`,
+            col: c,
+            row: r,
+            active: true,
+            respawnTimer: 0,
+          });
+        } else if (t === 'AUDIO_RELIC' && !this.relicCoord) {
+          this.relicCoord = { col: c, row: r };
+        }
+      }
+    }
+
+    this.particles.clear();
+    this.shockwave.active = false;
+    this.timerMs = 0;
+    this.timerRunning = false;
+    this.hasMovedThisLevel = false;
+    this.deaths = 0;
+    this.hitstopTimer = 0;
+    this.shakeIntensity = 0;
+    this.firstLevelHintAlpha = 1;
+    this.isNewBestTime = false;
+    this.isNewLowestDeaths = false;
+    this.bestTimeMs = opts?.record?.bestTimeMs ?? null;
+    this.lowestDeaths = opts?.record?.lowestDeaths ?? null;
+    this.medal = opts?.record?.medal ?? 'none';
+
+    // Load personal best ghost replay (if any) and reset current recording
+    this.bestGhost = opts?.ghost ?? [];
+    this.currentGhost = [];
+    this.lastGhostSampleMs = -999;
+
+    this.soundHooks.onSetReality?.(this.realityRef.value);
+    this.emitSnapshot();
+  }
+
+  public pause(): void {
+    if (this.mode === 'playing' || this.mode === 'testplay') {
+      this.mode = 'paused';
+      this.emitSnapshot();
+    }
+  }
+
+  public resume(): void {
+    if (this.mode === 'paused') {
+      this.mode = this.fromEditor ? 'testplay' : 'playing';
+      this.emitSnapshot();
+    }
+  }
+
+  public restartLevel(): void {
+    this.loadLevel(this.level, {
+      mode: this.fromEditor ? 'testplay' : 'playing',
+      levelIndex: this.levelIndex,
+      totalCampaignLevels: this.totalCampaignLevels,
+      fromEditor: this.fromEditor,
+      record: {
+        bestTimeMs: this.bestTimeMs,
+        lowestDeaths: this.lowestDeaths,
+        maxShardsCollected: 0,
+        totalShards: this.shards.length,
+        completed: this.bestTimeMs !== null,
+        medal: this.medal,
+      },
+      ghost: this.bestGhost,
+    });
+  }
+
+  public respawnAtSpawn(): void {
+    this.realityRef.value = this.level.startingReality;
+    this.player = createPlayerAt(this.spawnCol, this.spawnRow);
+    this.shockwave.active = false;
+    this.afterimages = [];
+    // Restore all crumbling blocks & dash orbs on respawn
+    for (const c of this.crumbleMap.values()) {
+      c.state = 'solid';
+      c.timer = 0;
+    }
+    for (const o of this.dashOrbs) {
+      o.active = true;
+      o.respawnTimer = 0;
+    }
+    resetEnemies(this.enemies);
+    this.projectiles = [];
+    snapCameraToPlayer(this.camera, this.level, this.player);
+    this.particles.emitReform(
+      this.player.x + this.player.w / 2,
+      this.player.y + this.player.h / 2,
+      this.realityRef.value
+    );
+    this.soundHooks.onSetReality?.(this.realityRef.value);
+  }
+
+  public triggerDeath(cause: 'spike' | 'enemy' | 'phase_shatter' | 'fall' | 'restart'): void {
+    if (this.player.dead) return;
+    this.player.dead = true;
+    this.player.deathTimer = DEATH_DURATION;
+    this.player.deathCause = cause;
+    this.player.deathX = this.player.x + this.player.w / 2;
+    this.player.deathY = this.player.y + this.player.h / 2;
+    if (cause !== 'restart') {
+      this.deaths += 1;
+    }
+    this.hitstopTimer = HITSTOP_DURATION;
+    this.addShake(cause === 'phase_shatter' ? 9 : 6.5, (Math.random() - 0.5) * 0.6, 1);
+    this.particles.emitDeathShatter(this.player.deathX, this.player.deathY, this.realityRef.value);
+    this.soundHooks.onDeath?.(cause);
+    this.emitSnapshot();
+  }
+
+  public addShake(intensity: number, dirX = 0, dirY = 0): void {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    const len = Math.hypot(dirX, dirY) || 1;
+    this.shakeDirX = dirX / len;
+    this.shakeDirY = dirY / len;
+  }
+
+  /** Returns interpolated personal-best ghost pose at current run time, if available */
+  public getGhostPose(): InterpolatedGhost | null {
+    if (!this.timerRunning || this.bestGhost.length < 2) return null;
+    const t = this.timerMs;
+    const last = this.bestGhost[this.bestGhost.length - 1];
+    if (t > last.t + 150) return null;
+
+    // Binary/linear search (array is tiny, <= 320 entries)
+    for (let i = 0; i < this.bestGhost.length - 1; i++) {
+      const a = this.bestGhost[i];
+      const b = this.bestGhost[i + 1];
+      if (t >= a.t && t <= b.t) {
+        const span = Math.max(1, b.t - a.t);
+        const f = (t - a.t) / span;
+        return {
+          x: a.x + (b.x - a.x) * f,
+          y: a.y + (b.y - a.y) * f,
+          facing: f < 0.5 ? a.facing : b.facing,
+          reality: f < 0.5 ? a.reality : b.reality,
+        };
+      }
+    }
+    return null;
+  }
+
+  public step(input: InputState, dt: number): void {
+    // Skip simulation work completely while hidden behind Title/Select/Editor screens!
+    if (this.mode === 'title' || this.mode === 'select' || this.mode === 'editor') {
+      return;
+    }
+
+    this.time += dt;
+
+    if (this.mode === 'paused') {
+      if (input.pausePressed) {
+        this.resume();
+      } else if (input.restartPressed) {
+        this.restartLevel();
+      }
+      this.particles.update(dt, this.realityRef.value, this.time);
+      this.updateAmbientPortals(dt);
+      return;
+    }
+
+    if (this.mode !== 'playing' && this.mode !== 'testplay') {
+      this.particles.update(dt, this.realityRef.value, this.time);
+      this.updateAmbientPortals(dt);
+      return;
+    }
+
+    if (input.pausePressed) {
+      this.pause();
+      return;
+    }
+
+    if (input.restartPressed) {
+      this.restartLevel();
+      return;
+    }
+
+    if (this.relicToastTimer > 0) {
+      this.relicToastTimer -= dt;
+      if (this.relicToastTimer <= 0) {
+        this.relicToast = null;
+        this.emitSnapshot();
+      }
+    }
+
+    if (this.shakeIntensity > 0) {
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - SHAKE_DECAY * dt);
+    }
+
+    if (this.shockwave.active) {
+      this.shockwave.elapsed += dt;
+      if (this.shockwave.elapsed >= this.shockwave.duration) {
+        this.shockwave.active = false;
+      }
+    }
+
+    this.particles.update(dt, this.realityRef.value, this.time);
+    this.updateAmbientPortals(dt);
+    updateCamera(this.camera, this.level, this.player, dt);
+
+    // Update crumbling block timers
+    for (const cb of this.crumbleMap.values()) {
+      if (cb.state === 'shaking') {
+        cb.timer -= dt;
+        if (cb.timer <= 0) {
+          cb.state = 'broken';
+          cb.timer = CRUMBLE_RESPAWN;
+          this.soundHooks.onCrumble?.();
+          this.particles.emitLandDust(
+            cb.col * TILE_SIZE + TILE_SIZE / 2,
+            cb.row * TILE_SIZE + TILE_SIZE / 2,
+            400,
+            this.realityRef.value
+          );
+        }
+      } else if (cb.state === 'broken') {
+        cb.timer -= dt;
+        if (cb.timer <= 0) {
+          cb.state = 'solid';
+          cb.timer = 0;
+        }
+      }
+    }
+
+    // Update dash refill orb respawn timers
+    for (const orb of this.dashOrbs) {
+      if (!orb.active) {
+        orb.respawnTimer -= dt;
+        if (orb.respawnTimer <= 0) {
+          orb.active = true;
+          orb.respawnTimer = 0;
+        }
+      }
+    }
+
+    // Fade dash afterimages
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      const a = this.afterimages[i];
+      a.life += dt;
+      if (a.life >= a.maxLife) {
+        const last = this.afterimages.length - 1;
+        if (i !== last) this.afterimages[i] = this.afterimages[last];
+        this.afterimages.pop();
+      }
+    }
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      return;
+    }
+
+    if (this.player.dead) {
+      this.player.deathTimer -= dt;
+      if (this.player.deathTimer <= 0) {
+        this.respawnAtSpawn();
+      }
+      return;
+    }
+
+    if (!this.hasMovedThisLevel && input.anyActionPressed) {
+      this.hasMovedThisLevel = true;
+      this.timerRunning = true;
+    }
+    if (this.timerRunning) {
+      this.timerMs += dt * 1000;
+      if (
+        this.currentGhost.length < MAX_GHOST_SAMPLES &&
+        this.timerMs - this.lastGhostSampleMs >= GHOST_SAMPLE_INTERVAL_MS
+      ) {
+        this.lastGhostSampleMs = this.timerMs;
+        this.currentGhost.push({
+          t: Math.round(this.timerMs),
+          x: Math.round(this.player.x * 10) / 10,
+          y: Math.round(this.player.y * 10) / 10,
+          facing: this.player.facing,
+          reality: this.realityRef.value,
+        });
+      }
+    }
+
+    if (this.levelIndex === 0 && !this.level.isCustom && !this.level.isRandom && this.hasMovedThisLevel) {
+      this.firstLevelHintAlpha = Math.max(0, this.firstLevelHintAlpha - dt * 0.45);
+    }
+
+    const prevReality = this.realityRef.value;
+    const events = stepPlayerPhysics(
+      this.player,
+      input,
+      this.level,
+      this.realityRef,
+      this.shards,
+      dt,
+      { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs }
+    );
+    updateScarf(this.player, dt, this.time);
+
+    // Emit crisp translucent afterimages while dashing
+    if (this.player.dashTimer > 0) {
+      this.afterimageTimer -= dt;
+      if (this.afterimageTimer <= 0) {
+        this.afterimageTimer = 0.026;
+        this.afterimages.push({
+          x: this.player.x,
+          y: this.player.y,
+          facing: this.player.facing,
+          reality: this.realityRef.value,
+          life: 0,
+          maxLife: 0.22,
+        });
+      }
+    }
+
+    const pcx = this.player.x + this.player.w / 2;
+    const pcy = this.player.y + this.player.h / 2;
+    const feetY = this.player.y + this.player.h;
+
+    if (events.shifted) {
+      this.shockwave = {
+        active: true,
+        originX: pcx - this.camera.x,
+        originY: pcy - this.camera.y,
+        fromReality: prevReality,
+        toReality: this.realityRef.value,
+        elapsed: 0,
+        duration: PHASE_SHOCKWAVE_DURATION,
+      };
+      this.particles.emitPhaseShiftBurst(pcx, pcy, this.realityRef.value);
+      this.soundHooks.onShift?.(this.realityRef.value);
+      this.soundHooks.onSetReality?.(this.realityRef.value);
+      this.addShake(1.8, 0, -1);
+      this.emitSnapshot();
+    }
+
+    if (events.shiftDenied) {
+      this.soundHooks.onShiftDenied?.();
+      this.addShake(1.5, 1, 0);
+      this.emitSnapshot();
+    }
+
+    if (events.jumped) {
+      this.particles.emitJumpPuff(pcx, feetY, this.realityRef.value);
+      this.soundHooks.onJump?.();
+    }
+
+    if (events.wallJumped) {
+      this.particles.emitJumpPuff(pcx, pcy + 4, this.realityRef.value);
+      this.soundHooks.onWallJump?.();
+    }
+
+    if (events.landed && events.landImpact > 140) {
+      this.particles.emitLandDust(pcx, feetY, events.landImpact, this.realityRef.value);
+      this.soundHooks.onLand?.(events.landImpact);
+    }
+
+    if (events.footstep) {
+      this.particles.emitFootstep(pcx, feetY, this.player.facing, this.realityRef.value);
+    }
+
+    if (events.wallSpark && this.player.wallDir !== 0) {
+      const wx = this.player.wallDir === 1 ? this.player.x + this.player.w : this.player.x;
+      this.particles.emitWallSpark(wx, pcy, this.player.wallDir, this.realityRef.value);
+    }
+
+    if (events.dashed) {
+      this.hitstopTimer = 0.032;
+      this.addShake(4.2, -events.dashDirX, -events.dashDirY);
+      this.particles.emitPhaseShiftBurst(pcx, pcy, this.realityRef.value);
+      this.soundHooks.onDash?.();
+      this.emitSnapshot();
+    }
+
+    for (const key of events.crumbledKeys) {
+      const cb = this.crumbleMap.get(key);
+      if (cb && cb.state === 'solid') {
+        cb.state = 'shaking';
+        cb.timer = CRUMBLE_DELAY;
+      }
+    }
+
+    if (events.enteredWater || events.exitedWater) {
+      this.soundHooks.onSplash?.();
+      this.particles.emitSplash(pcx, this.player.y + (events.enteredWater ? this.player.h : 4));
+    }
+
+    if (events.checkpointHit) {
+      const kKey = `${events.checkpointHit.col},${events.checkpointHit.row}`;
+      if (this.activeCheckpointKey !== kKey) {
+        this.activeCheckpointKey = kKey;
+        this.spawnCol = events.checkpointHit.col;
+        this.spawnRow = events.checkpointHit.row;
+        this.particles.emitRelicPickup(
+          events.checkpointHit.col * TILE_SIZE + TILE_SIZE / 2,
+          events.checkpointHit.row * TILE_SIZE + TILE_SIZE / 2,
+          '#FFD166'
+        );
+        this.soundHooks.onCheckpoint?.();
+        this.emitSnapshot();
+      }
+    }
+
+    // Update adaptive relaxing audio filter based on water & flow speed!
+    const speedRatio = Math.min(1, Math.hypot(this.player.vx, this.player.vy) / 360);
+    this.soundHooks.onEnvironment?.(this.player.inWater, speedRatio);
+
+    if (events.refilledOrb) {
+      const ox = events.refilledOrb.col * TILE_SIZE + TILE_SIZE / 2;
+      const oy = events.refilledOrb.row * TILE_SIZE + TILE_SIZE / 2;
+      const orb = this.dashOrbs.find(
+        (o) => o.col === events.refilledOrb!.col && o.row === events.refilledOrb!.row
+      );
+      if (orb) orb.respawnTimer = DASH_ORB_RESPAWN;
+      this.particles.emitBounceBurst(ox, oy, '#34D399');
+      this.soundHooks.onOrbRefill?.();
+      this.emitSnapshot();
+    }
+
+    if (events.bounced) {
+      const padColor = this.realityRef.value === 'solar' ? '#38F2E6' : '#FFD166';
+      this.particles.emitBounceBurst(events.bounceX, events.bounceY, padColor);
+      this.hitstopTimer = HITSTOP_DURATION;
+      this.addShake(5.5, 0, -1);
+      this.soundHooks.onBounce?.();
+    }
+
+    if (events.collectedShards.length > 0) {
+      const collectedCount = this.shards.filter((s) => s.collected).length;
+      for (const s of events.collectedShards) {
+        const color =
+          s.tile === 'SHARD_SOLAR'
+            ? '#FFD166'
+            : s.tile === 'SHARD_ECLIPSE'
+            ? '#38F2E6'
+            : '#FFFFFF';
+        this.particles.emitShardPickup(
+          s.col * TILE_SIZE + TILE_SIZE / 2,
+          s.row * TILE_SIZE + TILE_SIZE / 2,
+          color
+        );
+      }
+      this.soundHooks.onShard?.(collectedCount, this.shards.length);
+      this.emitSnapshot();
+    }
+
+    // Collectible Audio Relic pickup (unlocked forever!)
+    if (events.collectedRelic && !this.relicCollected && this.level.audioRelicId) {
+      this.relicCollected = true;
+      const rx = events.collectedRelic.col * TILE_SIZE + TILE_SIZE / 2;
+      const ry = events.collectedRelic.row * TILE_SIZE + TILE_SIZE / 2;
+      const res = this.soundHooks.onRelic?.(this.level.audioRelicId);
+      if (res) {
+        this.unlockedTracks = res.unlockedTracks;
+        this.activeTrackId = this.level.audioRelicId;
+        this.relicAlreadyOwned = true;
+        this.particles.emitRelicPickup(rx, ry, res.accent);
+        this.relicToast = {
+          trackId: this.level.audioRelicId,
+          trackName: res.isNew ? res.trackName : `${res.trackName} (Playing)`,
+          mood: res.isNew ? 'Unlocked forever · Now playing' : res.mood,
+          accent: res.accent,
+        };
+        this.relicToastTimer = 4.2;
+        this.addShake(2.5, 0, -1);
+      }
+      this.emitSnapshot();
+    }
+
+    if (events.died && events.deathCause) {
+      this.triggerDeath(events.deathCause);
+      return;
+    }
+
+    // Update dual-reality patrolling enemies, projectiles & near-miss phase dodge juice
+    if (this.enemies.length > 0 || this.projectiles.length > 0) {
+      const enemyRes = stepEnemies(
+        this.enemies,
+        this.projectiles,
+        this.level,
+        this.player,
+        this.realityRef.value,
+        dt
+      );
+      if (enemyRes.firedTurret) {
+        this.soundHooks.onTurretFire?.();
+      }
+      if (enemyRes.phaseDodges.length > 0) {
+        for (const pos of enemyRes.phaseDodges) {
+          this.particles.emitPhaseShiftBurst(pos.x, pos.y, this.realityRef.value);
+        }
+        this.soundHooks.onPhaseDodge?.();
+      }
+      if (enemyRes.hitPlayer) {
+        this.triggerDeath('enemy');
+        return;
+      }
+    }
+
+    if (events.reachedPortal) {
+      this.timerRunning = false;
+      this.soundHooks.onComplete?.();
+      const shardsCollected = this.shards.filter((s) => s.collected).length;
+      this.particles.emitShardPickup(pcx, pcy, '#FFD166');
+      this.particles.emitShardPickup(pcx, pcy, '#38F2E6');
+
+      this.currentGhost.push({
+        t: Math.round(this.timerMs),
+        x: Math.round(this.player.x * 10) / 10,
+        y: Math.round(this.player.y * 10) / 10,
+        facing: this.player.facing,
+        reality: this.realityRef.value,
+      });
+
+      if (!this.fromEditor && this.onLevelComplete) {
+        const res = this.onLevelComplete({
+          level: this.level,
+          timeMs: this.timerMs,
+          deaths: this.deaths,
+          shardsCollected,
+          totalShards: this.shards.length,
+          ghostFrames: this.currentGhost,
+        });
+        this.bestTimeMs = res.record.bestTimeMs;
+        this.lowestDeaths = res.record.lowestDeaths;
+        this.isNewBestTime = res.isNewBestTime;
+        this.isNewLowestDeaths = res.isNewLowestDeaths;
+        this.medal = res.medal ?? res.record.medal ?? 'bronze';
+        if (res.isNewBestTime) {
+          this.bestGhost = [...this.currentGhost];
+        }
+      }
+      this.mode = 'complete';
+      this.emitSnapshot();
+      return;
+    }
+
+    this.snapshotTimer += dt;
+    if (this.snapshotTimer >= 0.05) {
+      this.snapshotTimer = 0;
+      this.emitSnapshot();
+    }
+  }
+
+  private updateAmbientPortals(dt: number): void {
+    this.portalEmitTimer -= dt;
+    if (this.portalEmitTimer <= 0) {
+      this.portalEmitTimer = 0.09;
+      for (const p of this.portalCoords) {
+        this.particles.emitPortalAmbient(p.x, p.y, this.realityRef.value);
+      }
+    }
+  }
+
+  public getSnapshot(): GameSnapshot {
+    return {
+      mode: this.mode,
+      levelId: this.level.id,
+      levelName: this.level.name,
+      levelSubtitle: this.level.subtitle,
+      levelIndex: this.levelIndex,
+      totalCampaignLevels: this.totalCampaignLevels,
+      isCustom: Boolean(this.level.isCustom),
+      isRandom: Boolean(this.level.isRandom),
+      randomSeed: this.level.randomSeed,
+      reality: this.realityRef.value,
+      inPhaseLock: this.player.inPhaseLock,
+      inWater: this.player.inWater,
+      onIce: this.player.onIce,
+      inUpdraft: this.player.inUpdraft,
+      isScrolling: Boolean(this.level.isScrolling),
+      checkpointActive: this.activeCheckpointKey !== null,
+      progressPct: Math.max(
+        0,
+        Math.min(
+          100,
+          ((this.player.x / TILE_SIZE - this.initialSpawnCol) /
+            Math.max(1, this.exitCol - this.initialSpawnCol)) *
+            100
+        )
+      ),
+      checkpointPcts: this.checkpointCols.map((c) =>
+        Math.max(
+          0,
+          Math.min(
+            100,
+            ((c - this.initialSpawnCol) / Math.max(1, this.exitCol - this.initialSpawnCol)) * 100
+          )
+        )
+      ),
+      activeStyleId: this.activeStyleId,
+      phaseLockPulse: this.player.phaseLockDenyTimer,
+      timerMs: this.timerMs,
+      timerRunning: this.timerRunning,
+      deaths: this.deaths,
+      shardsCollected: this.shards.filter((s) => s.collected).length,
+      totalShards: this.shards.length,
+      muted: this.muted,
+      volume: this.volume,
+      dashAvailable: this.player.dashAvailable,
+      activeTrackId: this.activeTrackId,
+      unlockedTracks: this.unlockedTracks,
+      relicToast: this.relicToast,
+      hasGhost: this.bestGhost.length > 2,
+      medal: this.medal,
+      flawlessRun: this.deaths === 0,
+      fps: this.fps,
+      gamepadConnected: this.gamepadConnected,
+      showFirstLevelHints:
+        this.levelIndex === 0 &&
+        !this.level.isCustom &&
+        !this.level.isRandom &&
+        this.firstLevelHintAlpha > 0.05,
+      isNewBestTime: this.isNewBestTime,
+      isNewLowestDeaths: this.isNewLowestDeaths,
+      bestTimeMs: this.bestTimeMs,
+      lowestDeaths: this.lowestDeaths,
+      hasNextLevel:
+        !this.level.isCustom &&
+        !this.level.isRandom &&
+        this.levelIndex < this.totalCampaignLevels - 1,
+      fromEditor: this.fromEditor,
+    };
+  }
+
+  public emitSnapshot(): void {
+    this.onSnapshot?.(this.getSnapshot());
+  }
+}
