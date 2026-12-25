@@ -120,7 +120,7 @@ export function ControllerSettingsModal({
       aria-label="Controller Settings"
     >
       <div
-        className="solstice-modal-card relative w-full max-w-lg overflow-hidden p-6 text-[#FFF3D6] sm:p-7"
+        className="solstice-modal-card solstice-scroll relative w-full max-w-lg p-6 text-[#FFF3D6] sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full bg-[#38F2E6]/12 blur-3xl" />

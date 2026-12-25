@@ -27,6 +27,7 @@ import { formatTimeMs } from '../storage/storage';
 interface GameHUDProps {
   snap: GameSnapshot;
   isFullscreen: boolean;
+  isTouchDevice?: boolean;
   gamepadConnected?: boolean;
   gamepadFamily?: GamepadFamily;
   gamepadConfig?: GamepadConfig;
@@ -41,6 +42,7 @@ interface GameHUDProps {
 export function GameHUD({
   snap,
   isFullscreen,
+  isTouchDevice = false,
   gamepadConnected,
   gamepadFamily = 'generic',
   gamepadConfig,
@@ -60,60 +62,63 @@ export function GameHUD({
   const pauseLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.pause, gamepadFamily, 1) : 'Start';
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-3.5 sm:p-4">
-      {/* Top Bar + Sleek Docked World Progress Bar (never blocks center gameplay!) */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-3">
+    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-1.5 sm:p-4">
+      {/* Top Bar + Sleek Docked World Progress Bar (ultra-compact single row on mobile!) */}
+      <div className="flex flex-col gap-1 sm:gap-2">
+        <div className="flex items-center justify-between gap-1.5 sm:items-start sm:gap-3">
         {/* Left: Level badge + Reality indicator */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1 sm:flex-wrap sm:gap-2">
           {snap.fromEditor && onReturnToEditor && (
             <button
               onClick={onReturnToEditor}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-[#38F2E6]/50 bg-[#0B0E1D]/70 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#38F2E6] backdrop-blur-md transition hover:bg-[#161B33]"
+              className="pointer-events-auto flex items-center gap-1 rounded-full border border-[#38F2E6]/50 bg-[#0B0E1D]/82 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#38F2E6] sm:px-3 sm:text-[11px]"
             >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Editor
+              <ArrowLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              <span className="hidden sm:inline">Editor</span>
             </button>
           )}
 
-          <div className="flex items-center gap-2.5 rounded-full border border-white/15 bg-[#0B0E1D]/55 px-3.5 py-1.5 backdrop-blur-md">
-            <span className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#FFF3D6]">
-              {snap.isCustom || snap.isRandom
-                ? snap.levelName
-                : `${snap.levelIndex + 1} · ${snap.levelName}`}
+          <div className="flex min-w-0 items-center gap-1.5 rounded-full border border-white/15 bg-[#0B0E1D]/78 px-2 py-1 sm:gap-2.5 sm:bg-[#0B0E1D]/55 sm:px-3.5 sm:py-1.5 sm:backdrop-blur-md">
+            <span className="font-display truncate text-[10px] font-bold uppercase tracking-[0.08em] text-[#FFF3D6] sm:text-xs sm:tracking-[0.14em]">
+              <span className="sm:hidden">{snap.levelIndex + 1}</span>
+              <span className="hidden sm:inline">
+                {snap.isCustom || snap.isRandom
+                  ? snap.levelName
+                  : `${snap.levelIndex + 1} · ${snap.levelName}`}
+              </span>
             </span>
 
             {snap.isRandom && snap.randomSeed && (
-              <span className="rounded-full border border-[#C4B5FD]/40 bg-[#C4B5FD]/15 px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider text-[#DDD6FE]">
+              <span className="hidden rounded-full border border-[#C4B5FD]/40 bg-[#C4B5FD]/15 px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider text-[#DDD6FE] sm:inline">
                 {snap.randomSeed}
               </span>
             )}
 
             <span
-              className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider transition-colors ${
+              className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider transition-colors sm:px-2 sm:text-[10px] ${
                 isSolar
                   ? 'border border-[#FFD166]/60 bg-[#FFD166]/20 text-[#FFD166]'
                   : 'border border-[#38F2E6]/60 bg-[#38F2E6]/20 text-[#38F2E6]'
               }`}
             >
-              {isSolar ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
-              {snap.reality}
+              {isSolar ? <Sun className="h-2.5 w-2.5 sm:h-3 sm:w-3" /> : <Moon className="h-2.5 w-2.5 sm:h-3 sm:w-3" />}
+              <span className="hidden sm:inline">{snap.reality}</span>
             </span>
 
             {snap.inWater && (
-              <span className="rounded-full border border-teal-300/55 bg-teal-400/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-teal-200">
+              <span className="hidden rounded-full border border-teal-300/55 bg-teal-400/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-teal-200 sm:inline">
                 Oasis
               </span>
             )}
 
             {snap.onIce && (
-              <span className="rounded-full border border-cyan-200/55 bg-cyan-300/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-cyan-100">
+              <span className="hidden rounded-full border border-cyan-200/55 bg-cyan-300/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-cyan-100 sm:inline">
                 Ice
               </span>
             )}
 
             {snap.inUpdraft && (
-              <span className="rounded-full border border-amber-300/55 bg-amber-400/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-amber-200">
+              <span className="hidden rounded-full border border-amber-300/55 bg-amber-400/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-amber-200 sm:inline">
                 Thermal
               </span>
             )}
@@ -121,7 +126,7 @@ export function GameHUD({
             {showPad && (
               <span
                 title={`${getGamepadFamilyLabel(gamepadFamily)} controller connected`}
-                className="flex items-center gap-1 rounded-full border border-emerald-300/45 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-emerald-200"
+                className="hidden items-center gap-1 rounded-full border border-emerald-300/45 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-emerald-200 sm:flex"
               >
                 <Gamepad2 className="h-3 w-3" />
                 {getGamepadFamilyLabel(gamepadFamily)}
@@ -130,39 +135,39 @@ export function GameHUD({
 
             {snap.inPhaseLock && (
               <span
-                className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider ${
+                className={`flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider sm:px-2 sm:text-[10px] ${
                   snap.phaseLockPulse > 0
                     ? 'border-rose-400 bg-rose-500/45 text-white animate-pulse'
                     : 'border-rose-400/55 bg-rose-500/20 text-rose-200'
                 }`}
               >
                 <Lock className="h-2.5 w-2.5" />
-                Locked
+                <span className="hidden sm:inline">Locked</span>
               </span>
             )}
           </div>
         </div>
 
         {/* Right: Speedrun timer, Deaths, Shards, Action Icons */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-3.5 rounded-full border border-white/15 bg-[#0B0E1D]/55 px-3.5 py-1.5 text-xs font-mono-tech text-[#FFF3D6]/95 backdrop-blur-md">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-2 rounded-full border border-white/15 bg-[#0B0E1D]/78 px-2 py-1 text-[10px] font-mono-tech text-[#FFF3D6]/95 sm:gap-3.5 sm:bg-[#0B0E1D]/55 sm:px-3.5 sm:py-1.5 sm:text-xs sm:backdrop-blur-md">
             <span className={snap.timerRunning ? 'text-[#FFF7DF]' : 'text-[#FFF3D6]/65'}>
               {formatTimeMs(snap.timerMs)}
             </span>
 
-            <span className="flex items-center gap-1 text-[#FFF3D6]/80" title="Deaths">
+            <span className="hidden items-center gap-1 text-[#FFF3D6]/80 sm:flex" title="Deaths">
               <Skull className="h-3.5 w-3.5 text-rose-300/85" />
               {snap.deaths}
             </span>
 
-            <span className="flex items-center gap-1 text-[#FFF3D6]/90" title="Shards">
-              <Diamond className="h-3.5 w-3.5 fill-[#FFD166]/70 text-[#FFD166]" />
+            <span className="flex items-center gap-0.5 text-[#FFF3D6]/90 sm:gap-1" title="Shards">
+              <Diamond className="h-2.5 w-2.5 fill-[#FFD166]/70 text-[#FFD166] sm:h-3.5 sm:w-3.5" />
               {snap.shardsCollected}/{snap.totalShards}
             </span>
 
             <span
               title="Air Dash Charge (recharges on land, bounce, water, thermal, or Dash Refill Orb)"
-              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider transition ${
+              className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider transition sm:flex ${
                 snap.dashAvailable
                   ? 'border-[#34D399]/75 bg-[#34D399]/20 text-[#A7F3D0] shadow-[0_0_10px_rgba(52,211,153,0.45)]'
                   : 'border-white/15 bg-white/5 text-white/35'
@@ -177,12 +182,12 @@ export function GameHUD({
             </span>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
             <button
               onClick={onOpenSoundscapes}
               title="Soundscapes ([ / ])"
               aria-label="Open soundscapes"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/55 text-[#C4B5FD] backdrop-blur-md transition hover:border-[#C4B5FD]/65 hover:text-white"
+              className="hidden h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/78 text-[#C4B5FD] transition hover:border-[#C4B5FD]/65 hover:text-white sm:flex sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
               <Music className="h-3.5 w-3.5" />
             </button>
@@ -190,7 +195,7 @@ export function GameHUD({
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/55 text-[#FFF3D6]/85 backdrop-blur-md transition hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
+              className="hidden h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/78 text-[#FFF3D6]/85 transition hover:border-[#38F2E6]/60 hover:text-[#38F2E6] sm:flex sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
@@ -198,25 +203,25 @@ export function GameHUD({
               onClick={onToggleMute}
               title={snap.muted ? 'Unmute (M)' : 'Mute (M)'}
               aria-label={snap.muted ? 'Unmute audio' : 'Mute audio'}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/55 text-[#FFF3D6]/85 backdrop-blur-md transition hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/82 text-[#FFF3D6]/85 transition hover:border-[#38F2E6]/60 hover:text-[#38F2E6] sm:h-8 sm:w-8 sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
-              {snap.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              {snap.muted ? <VolumeX className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> : <Volume2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />}
             </button>
             <button
               onClick={onRestart}
               title="Restart (R)"
               aria-label="Restart level"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/55 text-[#FFF3D6]/85 backdrop-blur-md transition hover:border-[#FFD166]/65 hover:text-[#FFD166]"
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/82 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/65 hover:text-[#FFD166] sm:h-8 sm:w-8 sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             </button>
             <button
               onClick={onPause}
               title="Pause (Esc)"
               aria-label="Pause game"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/55 text-[#FFF3D6]/85 backdrop-blur-md transition hover:border-[#FFD166]/65 hover:text-[#FFD166]"
+              className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/82 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/65 hover:text-[#FFD166] sm:h-8 sm:w-8 sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
-              <Pause className="h-3.5 w-3.5" />
+              <Pause className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             </button>
           </div>
         </div>
@@ -225,7 +230,7 @@ export function GameHUD({
         {/* Sleek Scrolling World Progress Bar docked cleanly under top bar */}
         {snap.isScrolling && (
           <div className="flex justify-center">
-            <div className="relative h-1.5 w-64 max-w-[55vw] rounded-full bg-[#0B0E1D]/70 border border-white/15 backdrop-blur-sm">
+            <div className="relative h-1 w-44 max-w-[55vw] rounded-full border border-white/15 bg-[#0B0E1D]/75 sm:h-1.5 sm:w-64">
               <div
                 className="absolute top-0 left-0 h-full rounded-full bg-gradient-to-r from-[#FFD166] to-[#38F2E6] transition-all duration-75"
                 style={{ width: `${Math.round(snap.progressPct)}%` }}
@@ -324,7 +329,7 @@ export function GameHUD({
           </div>
         </div>
       ) : (
-        snap.showFirstLevelHints && (
+        !isTouchDevice && snap.showFirstLevelHints && (
           <div className="mb-2 flex justify-center transition-opacity duration-500">
             <div className="flex flex-wrap items-center justify-center gap-4 rounded-full border border-[#FFF3D6]/20 bg-[#0B0E1D]/65 px-5 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/85 backdrop-blur-md shadow-lg">
               <span>

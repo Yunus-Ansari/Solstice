@@ -1,5 +1,6 @@
 import { DEFAULT_TRACK_ID } from '../audio/tracks';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
+import { apiUrl } from './apiUrl';
 import { decodeCloudSave, encodeCloudSave } from './saveCodec';
 import type { FullLocalSave } from './storage';
 
@@ -101,7 +102,7 @@ export async function fetchCloudSession(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/auth/me', { credentials: 'include' });
+    const res = await fetch(apiUrl('/api/auth/me'), { credentials: 'include' });
     if (!res.ok) {
       return { user: null, save: null };
     }
@@ -122,7 +123,7 @@ export async function registerCloudAccount(
   initialSave: FullLocalSave
 ): Promise<{ user?: CloudUser; save?: Partial<FullLocalSave> | null; error?: string }> {
   try {
-    const res = await fetch('/api/auth/register', {
+    const res = await fetch(apiUrl('/api/auth/register'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -150,7 +151,7 @@ export async function loginCloudAccount(
   password: string
 ): Promise<{ user?: CloudUser; save?: Partial<FullLocalSave> | null; error?: string }> {
   try {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(apiUrl('/api/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -170,7 +171,7 @@ export async function loginCloudAccount(
 
 export async function logoutCloudAccount(): Promise<void> {
   try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
   } catch {
     // Ignore
   }
@@ -180,7 +181,7 @@ export async function pushCloudSave(
   save: FullLocalSave
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    const res = await fetch('/api/save', {
+    const res = await fetch(apiUrl('/api/save'), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -203,7 +204,7 @@ export async function submitLeaderboardEntry(
   shards: number
 ): Promise<void> {
   try {
-    await fetch('/api/leaderboard', {
+    await fetch(apiUrl('/api/leaderboard'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',

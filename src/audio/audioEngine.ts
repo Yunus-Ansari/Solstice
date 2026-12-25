@@ -87,7 +87,7 @@ export class AudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       try {
-        this.ctx = new AudioCtx();
+        this.ctx = new AudioCtx({ latencyHint: 'playback' });
 
         // Warm master bus with gentle DynamicsCompressor so loud chords & SFX never clip
         const comp = this.ctx.createDynamicsCompressor();
@@ -103,16 +103,37 @@ export class AudioEngine {
         comp.connect(this.masterGain);
         this.masterGain.connect(this.ctx.destination);
 
-        // Stereo silky hall convolution reverb (3.6s lush decay)
+        // Use lightweight 1.0s mono impulse on mobile (3.6s stereo ConvolverNode crackles/stutters Android WebAudio!)
+        const isMobileAudio =
+          window.innerWidth < 900 ||
+          Boolean(window.matchMedia?.('(pointer: coarse)').matches);
         this.reverbNode = this.ctx.createConvolver();
-        this.reverbNode.buffer = this.createHallImpulse(3.6, 2.3);
+        this.reverbNode.buffer = this.createHallImpulse(
+          isMobileAudio ? 1.0 : 2.2,
+          isMobileAudio ? 3.2 : 2.5,
+          isMobileAudio ? 1 : 2
+        );
         this.reverbReturn = this.ctx.createGain();
-        this.reverbReturn.gain.value = 0.62;
+        this.reverbReturn.gain.value = isMobileAudio ? 0.34 : 0.52;
         this.reverbNode.connect(this.reverbReturn);
         this.reverbReturn.connect(comp);
 
         this.dryDest = comp;
         this.createNoiseBuffers();
+
+        // Pause audio immediately when switching tabs, locking screen, or leaving the app!
+        const handleVisibility = () => {
+          if (!this.ctx) return;
+          if (document.hidden) {
+            void this.ctx.suspend().catch(() => {});
+          } else if (!this.muted) {
+            void this.ctx.resume().catch(() => {});
+          }
+        };
+        document.addEventListener('visibilitychange', handleVisibility);
+        window.addEventListener('pagehide', () => {
+          void this.ctx?.suspend().catch(() => {});
+        });
       } catch {
         return;
       }
@@ -127,11 +148,11 @@ export class AudioEngine {
 
   private dryDest: AudioNode | null = null;
 
-  private createHallImpulse(durationSec: number, decay: number): AudioBuffer {
+  private createHallImpulse(durationSec: number, decay: number, channels = 2): AudioBuffer {
     const rate = this.ctx!.sampleRate;
     const len = Math.floor(rate * durationSec);
-    const impulse = this.ctx!.createBuffer(2, len, rate);
-    for (let ch = 0; ch < 2; ch++) {
+    const impulse = this.ctx!.createBuffer(channels, len, rate);
+    for (let ch = 0; ch < channels; ch++) {
       const data = impulse.getChannelData(ch);
       let lp = 0;
       for (let i = 0; i < len; i++) {

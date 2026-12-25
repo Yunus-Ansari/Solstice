@@ -151,7 +151,7 @@ export function AccountModal({
       aria-label="Solstice Cloud Account"
     >
       <div
-        className="solstice-modal-card relative w-full max-w-[440px] overflow-hidden p-6 text-[#FFF3D6] sm:p-7"
+        className="solstice-modal-card solstice-scroll relative w-full max-w-[440px] p-6 text-[#FFF3D6] sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Ambient Solar / Eclipse corner glows */}

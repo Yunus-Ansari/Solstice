@@ -27,6 +27,8 @@ export class SolsticeRenderer {
   private toBuffer: HTMLCanvasElement;
   private toCtx: CanvasRenderingContext2D;
   private scale = 1;
+  private mobileFocusX = INTERNAL_WIDTH / 2;
+  private mobileFocusY = INTERNAL_HEIGHT / 2;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -50,9 +52,14 @@ export class SolsticeRenderer {
   public resize(): void {
     const rect = this.canvas.getBoundingClientRect();
     const cssWidth = rect.width > 0 ? rect.width : window.innerWidth || INTERNAL_WIDTH;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // Match backing resolution to actual displayed size * DPR so 1080p/1440p/4K PC monitors stay razor-sharp
-    this.scale = Math.max(1, Math.min(2.5, (cssWidth / INTERNAL_WIDTH) * dpr));
+    const isMobileLike =
+      window.innerWidth < 900 ||
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.25 : 2);
+    // Keep PC razor-sharp (up to 2.5x) while capping mobile fill-rate (1.25x) for silky 60 FPS!
+    this.scale = isMobileLike
+      ? Math.max(1, Math.min(1.25, (cssWidth / INTERNAL_WIDTH) * dpr))
+      : Math.max(1, Math.min(2.5, (cssWidth / INTERNAL_WIDTH) * dpr));
     const targetW = Math.round(INTERNAL_WIDTH * this.scale);
     const targetH = Math.round(INTERNAL_HEIGHT * this.scale);
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
@@ -102,6 +109,34 @@ export class SolsticeRenderer {
 
     const sx = Math.round(shakeX * 10) / 10;
     const sy = Math.round(shakeY * 10) / 10;
+
+    const isMobileViewport =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+    const isPortraitViewport =
+      typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 768;
+    const zoom = isMobileViewport ? (isPortraitViewport ? 1.35 : 1.25) : 1;
+
+    // Compute mobile zoom state once so BOTH normal frames AND shockwave frames match 1:1 (zero zoom snap on shift!)
+    let activeZoom = 1;
+    let clampedFocusX = INTERNAL_WIDTH / 2;
+    let clampedFocusY = INTERNAL_HEIGHT / 2;
+    if (zoom > 1) {
+      const px = sim.player.x + sim.player.w / 2 - sim.camera.x;
+      const py = sim.player.y + sim.player.h / 2 - sim.camera.y;
+      const viewW = INTERNAL_WIDTH / zoom;
+      const viewH = INTERNAL_HEIGHT / zoom;
+      const targetX = Math.max(viewW / 2, Math.min(INTERNAL_WIDTH - viewW / 2, px));
+      const targetY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, py));
+      this.mobileFocusX += (targetX - this.mobileFocusX) * 0.12;
+      this.mobileFocusY += (targetY - this.mobileFocusY) * 0.14;
+      clampedFocusX = Math.max(viewW / 2, Math.min(INTERNAL_WIDTH - viewW / 2, this.mobileFocusX));
+      clampedFocusY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, this.mobileFocusY));
+      activeZoom = zoom;
+      ctx.translate(INTERNAL_WIDTH / 2, INTERNAL_HEIGHT / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-clampedFocusX, -clampedFocusY);
+    }
 
     const sw = sim.shockwave;
     if (sim.twoPlayerMode === 'versus' && sim.player2) {
@@ -220,9 +255,16 @@ export class SolsticeRenderer {
       );
       this.toCtx.restore();
 
-      // Blit 1:1 pixel-aligned buffers (zero scaling/zooming artifacts!)
+      // Blit 1:1 pixel-aligned buffers WITH the active mobile zoom applied (zero zoom snap on shift!)
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (activeZoom > 1) {
+        const cxPx = (INTERNAL_WIDTH / 2) * scaleX;
+        const cyPx = (INTERNAL_HEIGHT / 2) * scaleY;
+        ctx.translate(cxPx, cyPx);
+        ctx.scale(activeZoom, activeZoom);
+        ctx.translate(-clampedFocusX * scaleX, -clampedFocusY * scaleY);
+      }
       ctx.drawImage(this.fromBuffer, 0, 0);
 
       // Ease-out radial expansion covering full screen diagonal (~1150px)

@@ -599,6 +599,7 @@ export default function App() {
   const startLevel = useCallback(
     (level: LevelData, campaignIndex: number, fromEditor = false) => {
       unlockAudio();
+      inputRef.current?.clearTouchInput();
       if (!level.isCustom && !level.isRandom && campaignIndex >= 0) {
         try {
           localStorage.setItem('solstice_last_level_v1', level.id);
@@ -740,6 +741,7 @@ export default function App() {
   }, []);
 
   const handleRestart = useCallback(() => {
+    inputRef.current?.clearTouchInput();
     simRef.current?.restartLevel();
     loopRef.current?.resetAccumulator();
   }, []);
@@ -828,9 +830,13 @@ export default function App() {
 
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#070914] text-[#FFF3D6]">
-      {/* Persistent game canvas */}
+      {/* Persistent game canvas — shifts cleanly to top screen in portrait mobile handheld mode! */}
       <div
-        className={`absolute inset-0 flex items-center justify-center bg-[#070914] transition-opacity ${
+        className={`absolute inset-0 flex bg-[#070914] transition-opacity ${
+          isPortraitMobile && (mode === 'playing' || mode === 'testplay' || mode === 'paused' || mode === 'complete')
+            ? 'items-start justify-center pt-[max(2.25rem,env(safe-area-inset-top))]'
+            : 'items-center justify-center'
+        } ${
           inCanvasMode ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -841,6 +847,7 @@ export default function App() {
             <GameHUD
               snap={snap}
               isFullscreen={isFullscreen}
+              isTouchDevice={isTouchDevice}
               gamepadConnected={gamepadConnected}
               gamepadFamily={gamepadFamily}
               gamepadConfig={gamepadConfig}
@@ -953,6 +960,7 @@ export default function App() {
           <MobileControls
             reality={snap.reality}
             dashAvailable={snap.dashAvailable}
+            layout={isPortraitMobile ? 'handheld' : 'overlay'}
             onInput={(partial) => inputRef.current?.setTouchInput(partial)}
           />
         )}
@@ -1039,7 +1047,7 @@ export default function App() {
         />
       )}
 
-      {isPortraitMobile && !portraitDismissed && (isTouchDevice || mode === 'playing' || mode === 'testplay') && (
+      {false && isPortraitMobile && !portraitDismissed && (isTouchDevice || mode === 'playing' || mode === 'testplay') && (
         <RotatePrompt
           onFullscreen={() => {
             handleToggleFullscreen();

@@ -5,217 +5,213 @@ export interface SoundscapeTrack {
   accent: string;
   unlockHint: string;
   sourceLevelId: string | null;
+  /** Optional real recorded loop (e.g. /audio/dawn-sanctum.mp3) */
+  audioUrl?: string;
   solarCutoff: number;
   eclipseCutoff: number;
-  /** Slow evolving 4-chord ambient progression (Hz arrays, each held ~8-11s with gentle crossfade!) */
+  /** Peaceful warm major chord progression (Hz arrays, slow gentle crossfade) */
   chordProgression: number[][];
   chordHoldMs: number;
-  /** Warm reverb send amount (0..1) */
+  /** Soft reverb send amount (0..1) */
   reverbSend: number;
-  /** Optional gentle melodic harp / Rhodes / kalimba notes */
+  /** Gentle sunlit pentatonic melody notes (sine only — zero harshness!) */
   melodyNotes?: number[];
   melodyIntervalMs?: number;
   melodyWave?: OscillatorType;
-  /** Optional soft rain / ocean surf / warm breeze pink-noise bed */
+  /** Optional whisper-quiet natural ambiance (<= 0.04 to avoid static hiss) */
   noiseKind?: 'rain' | 'surf' | 'breeze';
   noiseFreq?: number;
   noiseGain?: number;
 }
 
+/**
+ * All 8 Solstice Soundscapes redesigned for pure calm, warm, relaxing ambiance:
+ * - Warm open major & major-add9 chords ONLY (zero creepy/minor/dissonant voicings!)
+ * - Soft pure sine melodies tailored for both headphones & phone speakers
+ * - Gentle Solar/Eclipse warmth without eerie low-pass muffling or loud static hiss
+ */
 export const SOUNDSCAPE_TRACKS: SoundscapeTrack[] = [
   {
     id: 'dawn-sanctum',
     name: 'Dawn Sanctum',
-    mood: 'Warm Dmaj9 sunrise chords',
+    mood: 'Calm C major sunlit lullaby',
     accent: '#FFD166',
     unlockHint: 'Unlocked from the start',
     sourceLevelId: null,
-    solarCutoff: 1180,
-    eclipseCutoff: 420,
-    // Dmaj9 -> Bm9 -> Gmaj9 -> A13sus4
+    solarCutoff: 980,
+    eclipseCutoff: 680,
+    // C -> F -> G -> C (warm open major)
     chordProgression: [
-      [146.83, 185.0, 220.0, 277.18, 329.63],
-      [123.47, 146.83, 220.0, 277.18, 329.63],
-      [98.0, 146.83, 185.0, 220.0, 246.94],
-      [110.0, 146.83, 196.0, 220.0, 293.66],
+      [196.0, 261.63, 329.63, 392.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0],
+      [196.0, 261.63, 329.63, 440.0],
     ],
-    chordHoldMs: 9200,
-    reverbSend: 0.72,
-    melodyNotes: [440.0, 493.88, 554.37, 659.25, 739.99],
-    melodyIntervalMs: 3200,
+    chordHoldMs: 10500,
+    reverbSend: 0.45,
+    melodyNotes: [392.0, 440.0, 523.25, 587.33, 659.25],
+    melodyIntervalMs: 3600,
     melodyWave: 'sine',
-    noiseKind: 'breeze',
-    noiseFreq: 420,
-    noiseGain: 0.08,
   },
   {
     id: 'glass-horizon',
     name: 'Glass Horizon',
-    mood: 'Dreamy Fmaj9 Rhodes & chimes',
+    mood: 'Soft F major floating chimes',
     accent: '#38F2E6',
-    unlockHint: 'Secret upper vault in 01 · First Light',
+    unlockHint: 'Secret vault in 01 · Dawnbreak Causeway',
     sourceLevelId: 'level-1',
-    solarCutoff: 1550,
-    eclipseCutoff: 560,
-    // Fmaj9 -> Dm9 -> Bbmaj9 -> C9sus4
+    solarCutoff: 1080,
+    eclipseCutoff: 740,
+    // F -> C -> Bb -> C
     chordProgression: [
-      [174.61, 220.0, 261.63, 329.63, 392.0],
-      [146.83, 174.61, 220.0, 261.63, 329.63],
-      [116.54, 174.61, 220.0, 261.63, 293.66],
-      [130.81, 174.61, 233.08, 293.66, 392.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 261.63, 329.63, 392.0],
+      [174.61, 233.08, 293.66, 349.23],
+      [196.0, 261.63, 329.63, 392.0],
     ],
-    chordHoldMs: 8800,
-    reverbSend: 0.85,
-    melodyNotes: [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5],
-    melodyIntervalMs: 2100,
+    chordHoldMs: 10200,
+    reverbSend: 0.5,
+    melodyNotes: [349.23, 392.0, 440.0, 523.25, 587.33],
+    melodyIntervalMs: 3400,
     melodyWave: 'sine',
   },
   {
     id: 'amber-rain',
     name: 'Amber Rain',
-    mood: 'Gentle rainfall & velvet Cm9',
+    mood: 'Cozy whisper rain & warm G major',
     accent: '#F4A261',
-    unlockHint: 'High rhythm secret in 02 · Split Horizon',
+    unlockHint: 'Secret ledge in 02 · Split Caravan',
     sourceLevelId: 'level-2',
-    solarCutoff: 960,
-    eclipseCutoff: 380,
-    // Cm9 -> Abmaj9 -> Fm9 -> Bb13sus4
+    solarCutoff: 920,
+    eclipseCutoff: 640,
+    // G -> C -> D -> G
     chordProgression: [
-      [130.81, 155.56, 196.0, 233.08, 293.66],
-      [103.83, 155.56, 196.0, 233.08, 261.63],
-      [87.31, 130.81, 155.56, 196.0, 261.63],
-      [116.54, 155.56, 174.61, 233.08, 261.63],
+      [196.0, 246.94, 293.66, 392.0],
+      [196.0, 261.63, 329.63, 392.0],
+      [185.0, 220.0, 293.66, 369.99],
+      [196.0, 246.94, 293.66, 392.0],
     ],
-    chordHoldMs: 9600,
-    reverbSend: 0.78,
-    melodyNotes: [392.0, 466.16, 523.25, 587.33, 698.46],
-    melodyIntervalMs: 3600,
-    melodyWave: 'triangle',
-    noiseKind: 'rain',
-    noiseFreq: 1200,
-    noiseGain: 0.24,
+    chordHoldMs: 11200,
+    reverbSend: 0.45,
+    melodyNotes: [392.0, 440.0, 493.88, 587.33, 659.25],
+    melodyIntervalMs: 3900,
+    melodyWave: 'sine',
+    noiseKind: 'breeze',
+    noiseFreq: 420,
+    noiseGain: 0.03,
   },
   {
     id: 'tidal-moon',
     name: 'Tidal Moon',
-    mood: 'Ocean waves & floating Em9',
+    mood: 'Peaceful oasis harp in C major',
     accent: '#72EFDD',
-    unlockHint: 'Elevated bounce alcove in 03 · Mirror Thorns',
+    unlockHint: 'High alcove in 03 · Mirror Canyon',
     sourceLevelId: 'level-3',
-    solarCutoff: 1080,
-    eclipseCutoff: 350,
-    // Em9 -> Cmaj9 -> Am9 -> B7sus4
+    solarCutoff: 960,
+    eclipseCutoff: 660,
+    // C -> Am -> F -> G (classic soothing progression)
     chordProgression: [
-      [164.81, 196.0, 246.94, 293.66, 369.99],
-      [130.81, 164.81, 196.0, 246.94, 293.66],
-      [110.0, 164.81, 196.0, 246.94, 329.63],
-      [123.47, 164.81, 220.0, 246.94, 329.63],
+      [196.0, 261.63, 329.63, 392.0],
+      [220.0, 261.63, 329.63, 392.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0],
     ],
-    chordHoldMs: 10400,
-    reverbSend: 0.88,
-    melodyNotes: [493.88, 587.33, 659.25, 739.99, 987.77],
-    melodyIntervalMs: 3400,
+    chordHoldMs: 11000,
+    reverbSend: 0.48,
+    melodyNotes: [329.63, 392.0, 440.0, 523.25, 659.25],
+    melodyIntervalMs: 3700,
     melodyWave: 'sine',
-    noiseKind: 'surf',
-    noiseFreq: 460,
-    noiseGain: 0.34,
   },
   {
     id: 'astral-lotus',
     name: 'Astral Lotus',
-    mood: 'Pentatonic kalimba & temple air',
+    mood: 'Warm D major pentatonic kalimba',
     accent: '#C4B5FD',
-    unlockHint: 'Hidden phase alcove in 04 · Twin Chimney',
+    unlockHint: 'High vault in 04 · Twin Minarets',
     sourceLevelId: 'level-4',
-    solarCutoff: 1380,
-    eclipseCutoff: 490,
-    // Am9 -> Fmaj9 -> Dm9 -> Em11
+    solarCutoff: 1050,
+    eclipseCutoff: 720,
+    // D -> G -> A -> D
     chordProgression: [
-      [110.0, 164.81, 196.0, 246.94, 261.63],
-      [87.31, 130.81, 174.61, 220.0, 261.63],
-      [146.83, 174.61, 220.0, 261.63, 329.63],
-      [164.81, 196.0, 246.94, 293.66, 392.0],
+      [185.0, 220.0, 293.66, 369.99],
+      [196.0, 246.94, 293.66, 392.0],
+      [220.0, 277.18, 329.63, 440.0],
+      [185.0, 220.0, 293.66, 369.99],
     ],
-    chordHoldMs: 8600,
-    reverbSend: 0.86,
-    melodyNotes: [440.0, 493.88, 523.25, 659.25, 783.99, 880.0],
-    melodyIntervalMs: 1750,
+    chordHoldMs: 9800,
+    reverbSend: 0.48,
+    melodyNotes: [293.66, 329.63, 369.99, 440.0, 587.33],
+    melodyIntervalMs: 3100,
     melodyWave: 'sine',
   },
   {
     id: 'solstice-bloom',
     name: 'Solstice Bloom',
-    mood: 'Soaring lush Dmaj9 sanctuary',
+    mood: 'Gentle sunrise sanctuary',
     accent: '#FFE599',
-    unlockHint: 'Upper lock-vault in 05 · Solstice Trial',
-    sourceLevelId: 'level-5',
-    solarCutoff: 1520,
-    eclipseCutoff: 480,
-    // Dmaj9 -> Gmaj9 -> Bm11 -> A6/9
+    unlockHint: 'Secret vault in 11 · Eclipse Citadel',
+    sourceLevelId: 'level-11',
+    solarCutoff: 1060,
+    eclipseCutoff: 720,
+    // F -> G -> C -> F
     chordProgression: [
-      [146.83, 185.0, 220.0, 277.18, 329.63],
-      [196.0, 246.94, 293.66, 369.99, 440.0],
-      [123.47, 146.83, 185.0, 220.0, 329.63],
-      [110.0, 164.81, 185.0, 246.94, 277.18],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0],
+      [196.0, 261.63, 329.63, 392.0],
+      [174.61, 220.0, 261.63, 392.0],
     ],
-    chordHoldMs: 9000,
-    reverbSend: 0.84,
-    melodyNotes: [587.33, 659.25, 739.99, 880.0, 1108.73, 1174.66],
-    melodyIntervalMs: 2250,
-    melodyWave: 'triangle',
-    noiseKind: 'surf',
-    noiseFreq: 380,
-    noiseGain: 0.14,
+    chordHoldMs: 10400,
+    reverbSend: 0.5,
+    melodyNotes: [392.0, 440.0, 523.25, 587.33, 659.25],
+    melodyIntervalMs: 3300,
+    melodyWave: 'sine',
   },
   {
     id: 'velvet-drift',
     name: 'Velvet Drift',
-    mood: 'Midnight rain & warm Rhodes haze',
+    mood: 'Soft evening breeze in Eb major',
     accent: '#A78BFA',
-    unlockHint: 'Crumbling secret ledge in 07 · Crumble Spire',
+    unlockHint: 'High crumble path in 07 · Shattered Aqueduct',
     sourceLevelId: 'level-7',
-    solarCutoff: 1020,
-    eclipseCutoff: 340,
-    // Ebmaj9 -> Cm9 -> Abmaj9 -> Bb9sus4
+    solarCutoff: 900,
+    eclipseCutoff: 620,
+    // Eb -> Ab -> Bb -> Eb
     chordProgression: [
-      [155.56, 196.0, 233.08, 293.66, 349.23],
-      [130.81, 155.56, 196.0, 233.08, 293.66],
-      [103.83, 155.56, 196.0, 233.08, 261.63],
-      [116.54, 155.56, 207.65, 261.63, 349.23],
+      [196.0, 233.08, 311.13, 392.0],
+      [207.65, 261.63, 311.13, 415.3],
+      [174.61, 233.08, 293.66, 349.23],
+      [196.0, 233.08, 311.13, 392.0],
     ],
-    chordHoldMs: 10200,
-    reverbSend: 0.88,
-    melodyNotes: [466.16, 523.25, 587.33, 698.46, 783.99],
-    melodyIntervalMs: 2900,
+    chordHoldMs: 11400,
+    reverbSend: 0.45,
+    melodyNotes: [311.13, 349.23, 392.0, 466.16, 523.25],
+    melodyIntervalMs: 4000,
     melodyWave: 'sine',
-    noiseKind: 'rain',
-    noiseFreq: 980,
-    noiseGain: 0.18,
+    noiseKind: 'breeze',
+    noiseFreq: 360,
+    noiseGain: 0.025,
   },
   {
     id: 'starlight-crown',
     name: 'Starlight Crown',
-    mood: 'Celestial finale harp & choir',
+    mood: 'Serene finale music box',
     accent: '#FDE68A',
-    unlockHint: 'Crown alcove in 10 · Crown of Solstice',
-    sourceLevelId: 'level-10',
-    solarCutoff: 1620,
-    eclipseCutoff: 520,
-    // Gmaj9 -> Em11 -> Cmaj9 -> D6/9
+    unlockHint: 'Crown alcove in 13 · Crown of Solstice',
+    sourceLevelId: 'level-13',
+    solarCutoff: 1100,
+    eclipseCutoff: 760,
+    // G -> D -> C -> G
     chordProgression: [
-      [196.0, 246.94, 293.66, 369.99, 440.0],
-      [164.81, 196.0, 246.94, 293.66, 440.0],
-      [130.81, 164.81, 196.0, 246.94, 329.63],
-      [146.83, 185.0, 220.0, 246.94, 329.63],
+      [196.0, 246.94, 293.66, 392.0],
+      [185.0, 220.0, 293.66, 369.99],
+      [196.0, 261.63, 329.63, 392.0],
+      [196.0, 246.94, 293.66, 440.0],
     ],
-    chordHoldMs: 8800,
-    reverbSend: 0.9,
-    melodyNotes: [587.33, 659.25, 739.99, 783.99, 987.77, 1174.66],
-    melodyIntervalMs: 1950,
+    chordHoldMs: 10000,
+    reverbSend: 0.52,
+    melodyNotes: [392.0, 493.88, 523.25, 587.33, 659.25],
+    melodyIntervalMs: 3200,
     melodyWave: 'sine',
-    noiseKind: 'breeze',
-    noiseFreq: 520,
-    noiseGain: 0.1,
   },
 ];
 

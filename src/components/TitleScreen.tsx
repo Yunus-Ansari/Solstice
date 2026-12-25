@@ -191,107 +191,114 @@ export function TitleScreen({
         className="absolute inset-0 h-full w-full object-cover"
       />
 
-      {/* Account & Install pills top-left */}
-      <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-        <button
-          onClick={onOpenAccount}
-          aria-label="Open account"
-          className="flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
-        >
-          <User className="h-3.5 w-3.5 text-[#38F2E6]" />
-          {username ? username : 'Sign In'}
-        </button>
-
-        {onOpenDownload && (
+      {/* Single clean responsive top header bar (ZERO overlapping pills on mobile!) */}
+      <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-4">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
-            onClick={onOpenDownload}
-            aria-label="Download Solstice app"
-            className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/55 px-3 py-2 text-[11px] font-mono-tech text-[#FFD166] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/80 hover:bg-[#191533]/80"
+            onClick={onOpenAccount}
+            aria-label="Open account"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-white/20 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFF3D6]/90 transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6] sm:h-9 sm:bg-[#0B0E1D]/48 sm:px-3 sm:backdrop-blur-md"
           >
-            <Download className="h-3.5 w-3.5" />
-            Get App
+            <User className="h-3.5 w-3.5 text-[#38F2E6]" />
+            <span className="max-w-[72px] truncate sm:max-w-none">
+              {username ? username : 'Sign In'}
+            </span>
           </button>
-        )}
 
-        {gamepadConnected && (
-          <button
-            onClick={onOpenSettings}
-            title="Controller Ready — click to remap"
-            className="flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-[#0B0E1D]/55 px-3 py-2 text-[11px] font-mono-tech text-emerald-200 backdrop-blur-md transition hover:scale-105 hover:border-emerald-300/80"
-          >
-            <Gamepad2 className="h-3.5 w-3.5" />
-            {getGamepadFamilyLabel(gamepadFamily)}
-          </button>
-        )}
+          {onOpenDownload && (
+            <button
+              onClick={onOpenDownload}
+              aria-label="Download Solstice app"
+              className="flex h-8 items-center gap-1 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFD166] transition hover:scale-105 hover:border-[#FFD166]/80 sm:h-9 sm:gap-1.5 sm:bg-[#0B0E1D]/55 sm:px-3 sm:backdrop-blur-md"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Get App</span>
+            </button>
+          )}
 
-        {onOpenSettings && (
-          <button
-            onClick={onOpenSettings}
-            aria-label="Controller settings"
-            title="Controller Mapping & Settings"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#0B0E1D]/48 text-[#FFF3D6]/85 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
-        )}
-      </div>
+          {gamepadConnected && (
+            <button
+              onClick={onOpenSettings}
+              title="Controller Ready — click to remap"
+              className="hidden h-9 items-center gap-1.5 rounded-full border border-emerald-300/40 bg-[#0B0E1D]/55 px-3 text-[11px] font-mono-tech text-emerald-200 backdrop-blur-md transition hover:scale-105 hover:border-emerald-300/80 sm:flex"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              {getGamepadFamilyLabel(gamepadFamily)}
+            </button>
+          )}
 
-      {/* Styles, Leaderboard, Audio & Soundscapes top-right */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-        {onOpenLeaderboard && (
-          <button
-            onClick={onOpenLeaderboard}
-            aria-label="Open global leaderboard"
-            title="Global Leaderboard"
-            className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFD166] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/80"
-          >
-            <Trophy className="h-3.5 w-3.5" />
-            Ranks
-          </button>
-        )}
+          {onOpenSettings && (
+            <button
+              onClick={onOpenSettings}
+              aria-label="Controller settings"
+              title="Controller Mapping & Settings"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-[#0B0E1D]/72 text-[#FFF3D6]/85 transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6] sm:h-9 sm:w-9 sm:bg-[#0B0E1D]/48 sm:backdrop-blur-md"
+            >
+              <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </button>
+          )}
+        </div>
 
-        {onOpenAchievements && (
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {onOpenLeaderboard && (
+            <button
+              onClick={onOpenLeaderboard}
+              aria-label="Open global leaderboard"
+              title="Global Leaderboard"
+              className="flex h-8 items-center gap-1 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFD166] transition hover:scale-105 hover:border-[#FFD166]/80 sm:h-9 sm:gap-1.5 sm:bg-[#0B0E1D]/48 sm:px-3 sm:backdrop-blur-md"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Ranks</span>
+            </button>
+          )}
+
+          {onOpenAchievements && (
+            <button
+              onClick={onOpenAchievements}
+              aria-label="Open achievements"
+              title="Feats & Achievements"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#38F2E6]/35 bg-[#0B0E1D]/72 text-[#38F2E6] transition hover:scale-105 hover:border-[#38F2E6]/80 sm:h-9 sm:w-9 sm:bg-[#0B0E1D]/48 sm:backdrop-blur-md"
+            >
+              <Award className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </button>
+          )}
+
           <button
-            onClick={onOpenAchievements}
-            aria-label="Open achievements"
-            title="Feats & Achievements"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#38F2E6]/35 bg-[#0B0E1D]/48 text-[#38F2E6] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/80"
+            onClick={onOpenStyles}
+            aria-label="Open traveler styles"
+            className="flex h-8 items-center gap-1 rounded-full border border-[#FFD166]/30 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFF3D6]/90 transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166] sm:h-9 sm:gap-1.5 sm:bg-[#0B0E1D]/48 sm:px-3 sm:backdrop-blur-md"
           >
-            <Award className="h-4 w-4" />
+            <Palette className="h-3.5 w-3.5 text-[#FFD166]" />
+            <Diamond className="h-2.5 w-2.5 fill-[#FFD166]/70 text-[#FFD166] sm:h-3 sm:w-3" />
+            {totalShards}
           </button>
-        )}
-        <button
-          onClick={onOpenStyles}
-          aria-label="Open traveler styles"
-          className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/30 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166]"
-        >
-          <Palette className="h-3.5 w-3.5 text-[#FFD166]" />
-          <Diamond className="h-3 w-3 fill-[#FFD166]/70 text-[#FFD166]" />
-          {totalShards}
-        </button>
-        <button
-          onClick={onOpenSoundscapes}
-          aria-label="Open soundscapes"
-          className="flex items-center gap-1.5 rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
-        >
-          <Music className="h-3.5 w-3.5 text-[#38F2E6]" />
-          {unlockedTrackCount}/{SOUNDSCAPE_TRACKS.length}
-        </button>
-        <button
-          onClick={onToggleFullscreen}
-          title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen (Hide browser bars)'}
-          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/48 text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166]"
-        >
-          {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-        </button>
-        <button
-          onClick={onToggleMute}
-          aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/45 text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6]"
-        >
-          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-        </button>
+
+          <button
+            onClick={onOpenSoundscapes}
+            aria-label="Open soundscapes"
+            className="flex h-8 items-center gap-1 rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFF3D6]/90 transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6] sm:h-9 sm:gap-1.5 sm:bg-[#0B0E1D]/48 sm:px-3 sm:backdrop-blur-md"
+          >
+            <Music className="h-3.5 w-3.5 text-[#38F2E6]" />
+            <span className="hidden sm:inline">{unlockedTrackCount}/{SOUNDSCAPE_TRACKS.length}</span>
+          </button>
+
+          <button
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen (Hide browser bars)'}
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            className="hidden h-9 w-9 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/48 text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166] sm:flex"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
+          <button
+            onClick={onToggleMute}
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#FFF3D6]/25 bg-[#0B0E1D]/72 text-[#FFF3D6]/90 transition hover:scale-105 hover:border-[#38F2E6]/60 hover:text-[#38F2E6] sm:h-9 sm:w-9 sm:bg-[#0B0E1D]/45 sm:backdrop-blur-md"
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+          </button>
+        </div>
       </div>
 
       {/* Center hero lockup with soft dark atmospheric scrim so text stays razor-crisp over the bright Solar sun */}
@@ -303,25 +310,25 @@ export function TitleScreen({
         }}
       />
 
-      <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center">
-        <div className="mb-3 flex items-center gap-3 text-[11px] font-mono-tech font-semibold uppercase tracking-[0.38em] text-[#FFF3D6]/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+      <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 pt-12 text-center">
+        <div className="mb-2 flex items-center gap-3 text-[10px] font-mono-tech font-semibold uppercase tracking-[0.34em] text-[#FFF3D6]/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] [@media(max-height:460px)]:hidden">
           <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#FFD166]/85" />
           Dual-Reality Precision Platformer
           <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#38F2E6]/85" />
         </div>
 
-        <h1 className="font-display animate-solstice-float bg-gradient-to-b from-[#FFF7DF] via-[#FFD166] to-[#38F2E6] bg-clip-text text-6xl font-extrabold tracking-[0.22em] text-transparent drop-shadow-[0_8px_28px_rgba(0,0,0,0.9)] sm:text-7xl md:text-8xl">
+        <h1 className="font-display animate-solstice-float bg-gradient-to-b from-[#FFF7DF] via-[#FFD166] to-[#38F2E6] bg-clip-text text-[2.65rem] font-extrabold tracking-[0.14em] text-transparent drop-shadow-[0_8px_28px_rgba(0,0,0,0.9)] sm:text-6xl sm:tracking-[0.2em] md:text-7xl [@media(max-height:460px)]:text-5xl">
           SOLSTICE
         </h1>
 
-        <p className="mt-4 max-w-md text-sm font-medium tracking-wide text-[#FFF3D6]/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+        <p className="mt-2.5 max-w-md text-xs font-medium tracking-wide text-[#FFF3D6]/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:mt-4 sm:text-sm [@media(max-height:460px)]:mt-1.5">
           Shift instantaneously between <span className="font-semibold text-[#FFD166]">Solar</span> and{' '}
           <span className="font-semibold text-[#38F2E6]">Eclipse</span>. Turn lethal spikes into springs.
           Defy the lock.
         </p>
 
         {/* Actions */}
-        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:mt-8 sm:gap-3 [@media(max-height:460px)]:mt-4">
           <button
             onClick={onPlay}
             className="group flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#FFD166] to-[#E6A94B] px-7 py-3 text-sm font-bold uppercase tracking-[0.18em] text-[#1D1214] shadow-[0_0_32px_rgba(255,209,102,0.45)] transition hover:scale-105 hover:brightness-110 active:scale-95"
@@ -335,7 +342,7 @@ export function TitleScreen({
               <button
                 onClick={() => onPlay2P('coop')}
                 title="Local 2-Player Co-Op (Shared Reality!)"
-                className="flex items-center gap-2 rounded-full border border-[#38F2E6]/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6] hover:bg-[#102535]/80 active:scale-95"
+                className="hidden items-center gap-2 rounded-full border border-[#38F2E6]/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6] hover:bg-[#102535]/80 active:scale-95 lg:flex"
               >
                 <Users className="h-4 w-4 text-[#38F2E6]" />
                 2P Co-Op
@@ -343,7 +350,7 @@ export function TitleScreen({
               <button
                 onClick={() => onPlay2P('versus')}
                 title="Local 2-Player Race to the Exit Portal"
-                className="flex items-center gap-2 rounded-full border border-rose-300/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-rose-100 backdrop-blur-md transition hover:scale-105 hover:border-rose-300 hover:bg-rose-950/50 active:scale-95"
+                className="hidden items-center gap-2 rounded-full border border-rose-300/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-rose-100 backdrop-blur-md transition hover:scale-105 hover:border-rose-300 hover:bg-rose-950/50 active:scale-95 lg:flex"
               >
                 <Users className="h-4 w-4 text-rose-300" />
                 2P Versus
@@ -376,8 +383,8 @@ export function TitleScreen({
           </button>
         </div>
 
-        {/* Subtle keycap / controller strip */}
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-mono-tech text-[#FFF3D6]/60">
+        {/* Subtle keycap / controller strip (hidden on narrow or short landscape phone screens) */}
+        <div className="mt-10 hidden flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-mono-tech text-[#FFF3D6]/60 sm:flex [@media(max-height:520px)]:!hidden">
           <span className="flex items-center gap-1.5">
             <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
               {gamepadConnected ? 'L-STICK / D-PAD' : 'WASD'}

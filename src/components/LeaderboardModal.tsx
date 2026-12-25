@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Award, Clock, Diamond, Loader2, RefreshCw, Skull, Trophy, X } from 'lucide-react';
+import { Award, ChevronLeft, ChevronRight, Clock, Diamond, Loader2, RefreshCw, Skull, Trophy, X } from 'lucide-react';
 import type { LevelData } from '../engine/types';
+import { apiUrl } from '../storage/apiUrl';
 import { formatTimeMs } from '../storage/storage';
 
 interface LeaderboardRow {
@@ -33,7 +34,7 @@ export function LeaderboardModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/leaderboard?levelId=${encodeURIComponent(levelId)}`);
+      const res = await fetch(apiUrl(`/api/leaderboard?levelId=${encodeURIComponent(levelId)}`));
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error ?? 'Could not load leaderboard.');
@@ -111,13 +112,26 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Clean compact level selector dropdown + metadata bar (zero cramped scrollbar!) */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Clean level selector with controller-friendly Prev / Next buttons */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const idx = levels.findIndex((l) => l.id === selectedId);
+              const prev = levels[(idx - 1 + levels.length) % levels.length];
+              if (prev) setSelectedId(prev.id);
+            }}
+            aria-label="Previous level"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#070A16] text-[#FFF3D6]/80 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
           <select
             value={selectedId}
             onChange={(e) => setSelectedId(e.target.value)}
             aria-label="Select level"
-            className="min-w-[220px] flex-1 rounded-xl border border-white/12 bg-[#070A16] px-3.5 py-2.5 text-sm font-medium text-[#FFF7DF] outline-none transition focus:border-[#FFD166]"
+            className="min-w-0 flex-1 rounded-xl border border-white/12 bg-[#070A16] px-3.5 py-2.5 text-sm font-medium text-[#FFF7DF] outline-none transition focus:border-[#FFD166]"
           >
             {levels.map((lvl, idx) => (
               <option key={lvl.id} value={lvl.id} className="bg-[#0B0E1D] text-[#FFF7DF]">
@@ -126,8 +140,21 @@ export function LeaderboardModal({
             ))}
           </select>
 
+          <button
+            type="button"
+            onClick={() => {
+              const idx = levels.findIndex((l) => l.id === selectedId);
+              const next = levels[(idx + 1) % levels.length];
+              if (next) setSelectedId(next.id);
+            }}
+            aria-label="Next level"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-[#070A16] text-[#FFF3D6]/80 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+
           {currentLevel && (
-            <span className="shrink-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 font-mono-tech text-xs text-[#38F2E6]">
+            <span className="hidden shrink-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 font-mono-tech text-xs text-[#38F2E6] sm:inline">
               {currentLevel.cols}×{currentLevel.rows}
             </span>
           )}

@@ -179,6 +179,17 @@ export function useGamepadNav({
         if (canTrigger && confirmHeld && !confirmWasHeld) {
           if (!currentEl || !scope.contains(currentEl)) {
             setFocused(elements[0] ?? null);
+          } else if (currentEl.tagName === 'SELECT') {
+            const sel = currentEl as HTMLSelectElement;
+            if (sel.options.length > 0) {
+              const nextIdx = (sel.selectedIndex + 1) % sel.options.length;
+              const setter = Object.getOwnPropertyDescriptor(
+                window.HTMLSelectElement.prototype,
+                'value'
+              )?.set;
+              setter?.call(sel, sel.options[nextIdx].value);
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
           } else if (currentEl.tagName === 'INPUT') {
             currentEl.focus();
           } else {
