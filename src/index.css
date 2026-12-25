@@ -69,3 +69,23 @@
 .solstice-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 242, 230, 0.55);
 }
+
+/* Natural UI scaling on high-res PC monitors so text & menus stay comfortable (mobile unchanged) */
+@media (min-width: 1440px) {
+  html {
+    font-size: 17px;
+  }
+}
+@media (min-width: 1920px) {
+  html {
+    font-size: 19px;
+  }
+}
+
+/* Crisp glowing focus indicator when navigating menus with a controller */
+.gp-focus {
+  outline: 2px solid #38F2E6 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(56, 242, 230, 0.25), 0 0 18px rgba(255, 209, 102, 0.35) !important;
+  transition: box-shadow 120ms ease, outline-color 120ms ease;
+}

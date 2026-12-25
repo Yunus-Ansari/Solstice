@@ -26,7 +26,7 @@ export class SolsticeRenderer {
   private fromCtx: CanvasRenderingContext2D;
   private toBuffer: HTMLCanvasElement;
   private toCtx: CanvasRenderingContext2D;
-  private dpr = 1;
+  private scale = 1;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -48,15 +48,45 @@ export class SolsticeRenderer {
   }
 
   public resize(): void {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(INTERNAL_WIDTH * this.dpr);
-    this.canvas.height = Math.round(INTERNAL_HEIGHT * this.dpr);
+    const rect = this.canvas.getBoundingClientRect();
+    const cssWidth = rect.width > 0 ? rect.width : window.innerWidth || INTERNAL_WIDTH;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Match backing resolution to actual displayed size * DPR so 1080p/1440p/4K PC monitors stay razor-sharp
+    this.scale = Math.max(1, Math.min(2.5, (cssWidth / INTERNAL_WIDTH) * dpr));
+    const targetW = Math.round(INTERNAL_WIDTH * this.scale);
+    const targetH = Math.round(INTERNAL_HEIGHT * this.scale);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+      this.fromBuffer.width = targetW;
+      this.fromBuffer.height = targetH;
+      this.toBuffer.width = targetW;
+      this.toBuffer.height = targetH;
+    }
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.imageSmoothingQuality = 'high';
   }
 
   public render(sim: GameSimulation): void {
+    // Re-check backing size lazily if layout changed (skip mid-shockwave to prevent flicker/zoom)
+    if (!sim.shockwave.active) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width > 0) {
+        const desiredScale = Math.max(
+          1,
+          Math.min(2.5, (rect.width / INTERNAL_WIDTH) * Math.min(window.devicePixelRatio || 1, 2))
+        );
+        if (Math.abs(desiredScale - this.scale) > 0.12) {
+          this.resize();
+        }
+      }
+    }
+
+    const scaleX = this.canvas.width / INTERNAL_WIDTH;
+    const scaleY = this.canvas.height / INTERNAL_HEIGHT;
     const ctx = this.ctx;
     ctx.save();
-    ctx.scale(this.dpr, this.dpr);
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
     // Subtle directional camera shake
     const shakeX =
@@ -70,11 +100,27 @@ export class SolsticeRenderer {
           sim.shakeDirY * sim.shakeIntensity * 0.45
         : 0;
 
-    ctx.translate(Math.round(shakeX * 10) / 10, Math.round(shakeY * 10) / 10);
+    const sx = Math.round(shakeX * 10) / 10;
+    const sy = Math.round(shakeY * 10) / 10;
 
     const sw = sim.shockwave;
     if (sw.active) {
-      // Render old reality to base buffer, new reality to target buffer
+      // Ensure offscreen buffers match main canvas backing pixels 1:1
+      if (
+        this.fromBuffer.width !== this.canvas.width ||
+        this.fromBuffer.height !== this.canvas.height
+      ) {
+        this.fromBuffer.width = this.canvas.width;
+        this.fromBuffer.height = this.canvas.height;
+        this.toBuffer.width = this.canvas.width;
+        this.toBuffer.height = this.canvas.height;
+      }
+
+      // Render old reality to fromBuffer in exact 1:1 canvas space
+      this.fromCtx.save();
+      this.fromCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this.fromCtx.clearRect(0, 0, this.fromBuffer.width, this.fromBuffer.height);
+      this.fromCtx.setTransform(scaleX, 0, 0, scaleY, sx * scaleX, sy * scaleY);
       this.renderWorldPass(
         this.fromCtx,
         sim.level,
@@ -86,6 +132,13 @@ export class SolsticeRenderer {
         sim.player.phaseLockDenyTimer,
         sim
       );
+      this.fromCtx.restore();
+
+      // Render new reality to toBuffer in exact 1:1 canvas space
+      this.toCtx.save();
+      this.toCtx.setTransform(1, 0, 0, 1, 0, 0);
+      this.toCtx.clearRect(0, 0, this.toBuffer.width, this.toBuffer.height);
+      this.toCtx.setTransform(scaleX, 0, 0, scaleY, sx * scaleX, sy * scaleY);
       this.renderWorldPass(
         this.toCtx,
         sim.level,
@@ -97,34 +150,44 @@ export class SolsticeRenderer {
         sim.player.phaseLockDenyTimer,
         sim
       );
+      this.toCtx.restore();
 
+      // Blit 1:1 pixel-aligned buffers (zero scaling/zooming artifacts!)
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.fromBuffer, 0, 0);
 
       // Ease-out radial expansion covering full screen diagonal (~1150px)
       const progress = Math.min(1, sw.elapsed / sw.duration);
       const eased = 1 - Math.pow(1 - progress, 2.4);
-      const radius = eased * 1140;
+      const ox = (sw.originX + sx) * scaleX;
+      const oy = (sw.originY + sy) * scaleY;
+      const radius = eased * 1140 * Math.max(scaleX, scaleY);
 
       ctx.save();
       ctx.beginPath();
-      ctx.arc(sw.originX, sw.originY, radius, 0, Math.PI * 2);
+      ctx.arc(ox, oy, radius, 0, Math.PI * 2);
       ctx.clip();
       ctx.drawImage(this.toBuffer, 0, 0);
       ctx.restore();
 
-      // Glowing leading shockwave rim ring
+      // Crisp double-stroke shockwave rim (avoids GPU clip+shadowBlur glitches on Windows)
       const rimColor = sw.toReality === 'solar' ? '#FFD166' : '#38F2E6';
-      ctx.save();
       ctx.strokeStyle = rimColor;
-      ctx.lineWidth = Math.max(1.5, (1 - progress) * 8);
-      ctx.globalAlpha = Math.max(0.15, 1 - progress * 0.72);
-      ctx.shadowColor = rimColor;
-      ctx.shadowBlur = 18;
+      ctx.globalAlpha = Math.max(0.08, (1 - progress * 0.78) * 0.35);
+      ctx.lineWidth = Math.max(3, (1 - progress) * 14 * scaleX);
       ctx.beginPath();
-      ctx.arc(sw.originX, sw.originY, radius, 0, Math.PI * 2);
+      ctx.arc(ox, oy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = Math.max(0.18, 1 - progress * 0.72);
+      ctx.lineWidth = Math.max(1.5, (1 - progress) * 5.5 * scaleX);
+      ctx.beginPath();
+      ctx.arc(ox, oy, radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     } else {
+      ctx.translate(sx, sy);
       this.renderWorldPass(
         ctx,
         sim.level,

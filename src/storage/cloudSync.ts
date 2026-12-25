@@ -1,5 +1,6 @@
 import { DEFAULT_TRACK_ID } from '../audio/tracks';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
+import { decodeCloudSave, encodeCloudSave } from './saveCodec';
 import type { FullLocalSave } from './storage';
 
 export interface CloudUser {
@@ -106,9 +107,9 @@ export async function fetchCloudSession(): Promise<{
     }
     const data = (await res.json()) as {
       user: CloudUser | null;
-      save: Partial<FullLocalSave> | null;
+      save: unknown;
     };
-    return { user: data.user ?? null, save: data.save ?? null };
+    return { user: data.user ?? null, save: decodeCloudSave(data.save) };
   } catch {
     return { user: null, save: null };
   }
@@ -125,15 +126,20 @@ export async function registerCloudAccount(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username, email, password, initialSave }),
+      body: JSON.stringify({
+        username,
+        email,
+        password,
+        initialSave: encodeCloudSave(initialSave),
+      }),
     });
     const data = (await res.json()) as {
       user?: CloudUser;
-      save?: Partial<FullLocalSave> | null;
+      save?: unknown;
       error?: string;
     };
     if (!res.ok) return { error: data.error ?? 'Could not create account.' };
-    return data;
+    return { user: data.user, save: decodeCloudSave(data.save) };
   } catch {
     return { error: 'Network error — could not reach server.' };
   }
@@ -152,11 +158,11 @@ export async function loginCloudAccount(
     });
     const data = (await res.json()) as {
       user?: CloudUser;
-      save?: Partial<FullLocalSave> | null;
+      save?: unknown;
       error?: string;
     };
     if (!res.ok) return { error: data.error ?? 'Invalid credentials.' };
-    return data;
+    return { user: data.user, save: decodeCloudSave(data.save) };
   } catch {
     return { error: 'Network error — could not reach server.' };
   }
@@ -178,7 +184,7 @@ export async function pushCloudSave(
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify(save),
+      body: JSON.stringify(encodeCloudSave(save)),
     });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -187,5 +193,23 @@ export async function pushCloudSave(
     return { ok: true };
   } catch {
     return { ok: false, error: 'Offline — saved locally.' };
+  }
+}
+
+export async function submitLeaderboardEntry(
+  levelId: string,
+  timeMs: number,
+  deaths: number,
+  shards: number
+): Promise<void> {
+  try {
+    await fetch('/api/leaderboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ levelId, timeMs, deaths, shards }),
+    });
+  } catch {
+    // Non-blocking best-effort
   }
 }

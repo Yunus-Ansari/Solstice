@@ -311,4 +311,40 @@ describe('SOLSTICE physics baseline', () => {
     });
     expect(ev.crumbledKeys).toContain('4,15');
   });
+
+  it('leaps cleanly out of water over a 1-tile bank edge without getting stuck', () => {
+    const rows = Array.from({ length: 17 }, (_, r) => {
+      if (r === 0 || r === 16) return '#'.repeat(30);
+      if (r === 14) return '#...~~~###' + '.'.repeat(19) + '#';
+      if (r === 15) return '#'.repeat(30);
+      return '#' + '.'.repeat(28) + '#';
+    });
+    const level = parseAsciiLevel('water-edge', 'Water Edge', 'solar', rows);
+    const realityRef: { value: Reality } = { value: 'solar' };
+    // Position player in water right next to the solid right bank (col 7 = x: 224)
+    const player = createPlayerAt(6, 14);
+    player.x = 7 * TILE_SIZE - player.w;
+    player.y = 15 * TILE_SIZE - player.h;
+    // Settle in water
+    for (let i = 0; i < 3; i++) {
+      stepPlayerPhysics(player, emptyInput(), level, realityRef, [], FIXED_DT);
+    }
+    // Jump and hold Right to climb out over the bank edge
+    stepPlayerPhysics(
+      player,
+      emptyInput({ moveX: 1, jumpPressed: true, jumpHeld: true }),
+      level,
+      realityRef,
+      [],
+      FIXED_DT
+    );
+    let minY = player.y;
+    for (let i = 0; i < 35; i++) {
+      stepPlayerPhysics(player, emptyInput({ moveX: 1, jumpHeld: true }), level, realityRef, [], FIXED_DT);
+      minY = Math.min(minY, player.y);
+    }
+    // Player should clear the top of the row 14 bank (y = 14 * TILE_SIZE = 448) and move onto it
+    expect(minY).toBeLessThan(14 * TILE_SIZE - player.h);
+    expect(player.x).toBeGreaterThanOrEqual(7 * TILE_SIZE - 4);
+  });
 });

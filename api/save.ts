@@ -20,6 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (req.method === 'PUT') {
       const body = (req.body ?? {}) as {
+        version?: number;
         records?: Record<string, unknown>;
         unlockedTracks?: string[];
         activeTrackId?: string;
@@ -31,6 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
       const updated = {
         userId: session.userId,
+        version: typeof body.version === 'number' ? body.version : 2,
         records: body.records && typeof body.records === 'object' ? body.records : {},
         unlockedTracks: Array.isArray(body.unlockedTracks)
           ? Array.from(new Set(['dawn-sanctum', ...body.unlockedTracks.map(String)]))

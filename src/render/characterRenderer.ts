@@ -152,13 +152,42 @@ export function drawCharacter(
   ctx.ellipse(player.facing * 2.8, -23.2, 4.8, 3.8, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Glowing eyes tracking facing direction (zero-blur crisp glow)
+  // Glowing eyes tracking facing direction with natural periodic blink (zero-blur crisp glow)
+  const blinkPhase = time % 3.6;
+  const isBlinking = blinkPhase > 3.48 && !player.wallSliding;
   ctx.fillStyle = player.dashAvailable ? pal.eyeColor : '#94A3B8';
   const ex = player.facing * 2.6;
+  if (isBlinking) {
+    ctx.fillRect(ex - 3, -23.6, 2.8, 1);
+    ctx.fillRect(ex + 0.8, -23.6, 2.8, 1);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(ex - 1.6, -23.4, 1.35, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + 2.2, -23.4, 1.35, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Fractured Prism Lantern carried at the Traveler's hip (Solar sun-core <-> Eclipse crescent)
+  const lanternX = player.facing * 7.8;
+  const lanternY = -10.5 + Math.sin(time * 4.2 + player.runCycle * 0.4) * 1.1;
+  ctx.fillStyle = reality === 'solar' ? '#FFD166' : '#38F2E6';
+  ctx.globalAlpha = 0.25;
   ctx.beginPath();
-  ctx.ellipse(ex - 1.6, -23.4, 1.35, 1.8, 0, 0, Math.PI * 2);
-  ctx.ellipse(ex + 2.2, -23.4, 1.35, 1.8, 0, 0, Math.PI * 2);
+  ctx.arc(lanternX, lanternY, 6, 0, Math.PI * 2);
   ctx.fill();
+  ctx.globalAlpha = 0.95;
+  ctx.beginPath();
+  if (reality === 'solar') {
+    ctx.arc(lanternX, lanternY, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.arc(lanternX, lanternY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = activeCloak;
+    ctx.beginPath();
+    ctx.arc(lanternX + player.facing * 1.1, lanternY - 0.6, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Tiny phase-ready / dash-ready diamond emblem floating above hood
   if (player.dashAvailable) {
@@ -173,6 +202,23 @@ export function drawCharacter(
     ctx.fill();
   }
 
+  ctx.restore();
+
+  // 3. Orbiting Companion Spirit Wisp (zero-DB cosmetic/character touch!)
+  const wispAngle = time * 2.1;
+  const wispX = player.x + player.w / 2 - player.facing * 16 + Math.cos(wispAngle) * 5.5;
+  const wispY = player.y + 4 + Math.sin(wispAngle * 1.35) * 4.5;
+  const wispColor = reality === 'solar' ? '#FFF3B0' : '#7DF9FF';
+  ctx.save();
+  ctx.fillStyle = wispColor;
+  ctx.globalAlpha = 0.22;
+  ctx.beginPath();
+  ctx.arc(wispX, wispY, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.92;
+  ctx.beginPath();
+  ctx.arc(wispX, wispY, 2.2, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 

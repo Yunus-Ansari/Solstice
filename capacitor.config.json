@@ -1,0 +1,21 @@
+{
+  "appId": "com.solstice.game",
+  "appName": "SOLSTICE",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#070914",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "backgroundColor": "#070914",
+      "showSpinner": false,
+      "launchAutoHide": true
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#070914"
+    }
+  }
+}

@@ -1,10 +1,14 @@
 {
+  "id": "/",
   "name": "SOLSTICE — Dual-Reality Platformer",
   "short_name": "SOLSTICE",
   "description": "Shift between Solar desert warmth and Eclipse glacial night in a handcrafted dual-reality precision platformer.",
   "start_url": "/",
+  "scope": "/",
   "display": "fullscreen",
+  "display_override": ["window-controls-overlay", "fullscreen", "standalone"],
   "orientation": "landscape",
+  "categories": ["games"],
   "background_color": "#070914",
   "theme_color": "#070914",
   "icons": [
@@ -13,6 +17,13 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Play Campaign",
+      "short_name": "Play",
+      "url": "/"
     }
   ]
 }

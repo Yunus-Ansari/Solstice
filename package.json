@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "desktop:start": "electron electron/main.cjs",
+    "desktop:dev": "node -e \"process.env.SOLSTICE_DEV='1'; require('child_process').spawn('electron', ['electron/main.cjs'], {stdio:'inherit', shell:true})\""
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

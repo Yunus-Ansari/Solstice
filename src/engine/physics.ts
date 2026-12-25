@@ -35,7 +35,9 @@ import {
   WALL_JUMP_VY,
   WALL_SLIDE_MAX_SPEED,
   WATER_ACCEL,
+  WATER_BREACH_VEL,
   WATER_DRAG,
+  WATER_EDGE_STEP_PX,
   WATER_GRAVITY,
   WATER_MAX_FALL,
   WATER_MAX_SPEED,
@@ -424,23 +426,38 @@ export function stepPlayerPhysics(
 
   const reality = realityRef.value;
 
-  // Query dual-reality media at player center / feet
+  // Query dual-reality media at player center / feet / head
   const medCol = Math.floor((player.x + player.w / 2) / TILE_SIZE);
   const medRow = Math.floor((player.y + player.h / 2) / TILE_SIZE);
+  const headRow = Math.floor((player.y + 3) / TILE_SIZE);
+  const footRow = Math.floor((player.y + player.h - 3) / TILE_SIZE);
   const footTile = getTileAt(
     level,
     medCol,
     Math.floor((player.y + player.h + 1.5) / TILE_SIZE)
   );
   const centerTile = getTileAt(level, medCol, medRow);
-  player.inWater = isTileWater(centerTile, reality);
+  const headTile = getTileAt(level, medCol, headRow);
+  const lowerBodyTile = getTileAt(level, medCol, footRow);
+  const centerInWater = isTileWater(centerTile, reality);
+  const headInWater = isTileWater(headTile, reality);
+  const feetInWater = isTileWater(lowerBodyTile, reality);
+  // Keep player considered in water when wading/entering, but cleanly release on an upward breach leap
+  player.inWater = centerInWater || (feetInWater && player.vy > -180);
+  const aboveCenterRow = medRow - 1;
+  const tileAboveWater = getTileAt(level, medCol, aboveCenterRow);
+  const atWaterSurface =
+    player.inWater &&
+    (!headInWater || (!isTileWater(tileAboveWater, reality) && !isTileSolid(tileAboveWater, reality, crumbleMap, medCol, aboveCenterRow) && (player.y - aboveCenterRow * TILE_SIZE) <= TILE_SIZE + 8));
   player.onIce = player.grounded && isTileIce(footTile, reality);
   player.inUpdraft = isTileUpdraft(centerTile, reality) || isTileUpdraft(getTileAt(level, medCol, Math.floor((player.y + player.h - 2) / TILE_SIZE)), reality);
 
   if (player.inWater && !wasInWater) {
     events.enteredWater = true;
     player.dashAvailable = true;
-    player.vy *= 0.45; // Soft splash deceleration
+    if (player.vy > -120) {
+      player.vy *= 0.45; // Soft splash deceleration only when entering, never killing a breach leap
+    }
   } else if (!player.inWater && wasInWater) {
     events.exitedWater = true;
   }
@@ -527,15 +544,32 @@ export function stepPlayerPhysics(
       player.lastWallDir = player.wallDir;
     }
 
-    // Consume jump buffer (water swim stroke / ground jump / wall jump)
-    if (player.inWater && (input.jumpPressed || input.jumpHeld)) {
-      player.vy = approach(player.vy, WATER_SWIM_VEL, 1950 * dt);
-      player.grounded = false;
-      player.jumpBufferTimer = 0;
-      if (input.jumpPressed) {
-        player.squashX = 0.85;
-        player.squashY = 1.18;
+    // Consume jump buffer (water breach leap / swim stroke / ground jump / wall jump)
+    if (player.inWater && (input.jumpPressed || input.jumpHeld || player.jumpBufferTimer > 0)) {
+      const pressingIntoEdge =
+        (input.moveX > 0.1 && player.wallDir === 1) ||
+        (input.moveX < -0.1 && player.wallDir === -1);
+      const canBreachLeap =
+        atWaterSurface || player.grounded || (pressingIntoEdge && !headInWater);
+
+      if (canBreachLeap && (input.jumpPressed || player.jumpBufferTimer > 0 || pressingIntoEdge || (input.jumpHeld && player.vy > -180 && atWaterSurface))) {
+        player.vy = WATER_BREACH_VEL;
+        player.grounded = false;
+        player.coyoteTimer = 0;
+        player.jumpBufferTimer = 0;
+        player.inWater = false;
+        player.squashX = 0.78;
+        player.squashY = 1.24;
         events.jumped = true;
+      } else {
+        player.vy = approach(player.vy, WATER_SWIM_VEL, 1950 * dt);
+        player.grounded = false;
+        player.jumpBufferTimer = 0;
+        if (input.jumpPressed) {
+          player.squashX = 0.85;
+          player.squashY = 1.18;
+          events.jumped = true;
+        }
       }
     } else if (player.jumpBufferTimer > 0) {
       if (player.grounded || player.coyoteTimer > 0) {
@@ -594,19 +628,31 @@ export function stepPlayerPhysics(
     }
   }
 
-  // Horizontal move & collision resolution
+  // Horizontal move & collision resolution (with forgiving lip step-up when leaving water)
   const moveDx = player.vx * dt;
   const xStepDir = Math.sign(moveDx);
   player.x += moveDx;
   if (overlapsSolid(level, player.x, player.y, player.w, player.h, reality, crumbleMap)) {
-    if (xStepDir > 0) {
-      const col = Math.floor((player.x + player.w - 0.001) / TILE_SIZE);
-      player.x = col * TILE_SIZE - player.w;
-    } else if (xStepDir < 0) {
-      const col = Math.floor(player.x / TILE_SIZE);
-      player.x = (col + 1) * TILE_SIZE;
+    let steppedUp = false;
+    if ((wasInWater || player.inWater || atWaterSurface) && xStepDir !== 0 && (player.vy < 0 || input.jumpHeld)) {
+      for (let step = 1; step <= WATER_EDGE_STEP_PX; step++) {
+        if (!overlapsSolid(level, player.x, player.y - step, player.w, player.h, reality, crumbleMap)) {
+          player.y -= step;
+          steppedUp = true;
+          break;
+        }
+      }
     }
-    player.vx = 0;
+    if (!steppedUp) {
+      if (xStepDir > 0) {
+        const col = Math.floor((player.x + player.w - 0.001) / TILE_SIZE);
+        player.x = col * TILE_SIZE - player.w;
+      } else if (xStepDir < 0) {
+        const col = Math.floor(player.x / TILE_SIZE);
+        player.x = (col + 1) * TILE_SIZE;
+      }
+      player.vx = 0;
+    }
   }
 
   // Clamp inside horizontal world bounds

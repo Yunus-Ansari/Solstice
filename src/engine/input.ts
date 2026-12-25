@@ -1,4 +1,10 @@
 import { GAMEPAD_DEADZONE } from './constants';
+import {
+  DEFAULT_GAMEPAD_CONFIG,
+  detectGamepadFamily,
+  type GamepadConfig,
+  type GamepadFamily,
+} from '../storage/gamepadConfig';
 import type { InputState } from './types';
 
 const JUMP_KEYS = new Set(['Space', 'KeyZ', 'KeyW', 'ArrowUp']);
@@ -28,6 +34,10 @@ export class InputManager {
   private gpRestartWasHeld = false;
   private gpPauseWasHeld = false;
   public gamepadConnected = false;
+  public gamepadName: string | null = null;
+  public gamepadFamily: GamepadFamily = 'generic';
+  private gamepadConfig: GamepadConfig = DEFAULT_GAMEPAD_CONFIG;
+  private onGamepadChange?: (connected: boolean, family: GamepadFamily, name: string | null) => void;
 
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
@@ -48,17 +58,29 @@ export class InputManager {
   private enabled = true;
   private onUserGesture?: () => void;
 
-  constructor(onUserGesture?: () => void) {
+  constructor(
+    onUserGesture?: () => void,
+    options?: {
+      gamepadConfig?: GamepadConfig;
+      onGamepadChange?: (connected: boolean, family: GamepadFamily, name: string | null) => void;
+    }
+  ) {
     this.onUserGesture = onUserGesture;
+    if (options?.gamepadConfig) this.gamepadConfig = options.gamepadConfig;
+    this.onGamepadChange = options?.onGamepadChange;
     this.boundKeyDown = this.handleKeyDown.bind(this);
     this.boundKeyUp = this.handleKeyUp.bind(this);
     this.boundBlur = this.handleBlur.bind(this);
     this.boundGpConnected = () => {
-      this.gamepadConnected = true;
+      this.refreshGamepadConnection();
     };
     this.boundGpDisconnected = () => {
       this.refreshGamepadConnection();
     };
+  }
+
+  public setGamepadConfig(config: GamepadConfig): void {
+    this.gamepadConfig = config;
   }
 
   public attach(): void {
@@ -124,10 +146,55 @@ export class InputManager {
   private refreshGamepadConnection(): void {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) {
       this.gamepadConnected = false;
+      this.gamepadName = null;
+      this.gamepadFamily = 'generic';
+      this.onGamepadChange?.(false, 'generic', null);
       return;
     }
     const pads = navigator.getGamepads();
-    this.gamepadConnected = Array.from(pads).some((p) => p !== null);
+    const active = Array.from(pads).find((p) => p !== null && p.connected);
+    const nextConnected = Boolean(active);
+    const nextFamily = active ? detectGamepadFamily(active.id) : 'generic';
+    const nextName = active ? this.formatGamepadName(active.id) : null;
+    const changed =
+      nextConnected !== this.gamepadConnected ||
+      nextFamily !== this.gamepadFamily ||
+      nextName !== this.gamepadName;
+    this.gamepadConnected = nextConnected;
+    this.gamepadFamily = nextFamily;
+    this.gamepadName = nextName;
+    if (changed) {
+      this.onGamepadChange?.(nextConnected, nextFamily, nextName);
+    }
+  }
+
+  private formatGamepadName(rawId: string): string {
+    const fam = detectGamepadFamily(rawId);
+    if (fam === 'xbox') return 'Xbox';
+    if (fam === 'playstation') return 'PlayStation';
+    if (fam === 'switch') return 'Switch';
+    return 'Gamepad';
+  }
+
+  public rumble(weak = 0.28, strong = 0.16, durationMs = 65): void {
+    if (!this.gamepadConfig.rumbleEnabled) return;
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    const pad = Array.from(navigator.getGamepads()).find((p) => p !== null && p.connected);
+    const actuator = (pad as (Gamepad & {
+      vibrationActuator?: {
+        playEffect?: (type: string, params: Record<string, number>) => Promise<unknown>;
+      };
+    }) | undefined)?.vibrationActuator;
+    if (actuator?.playEffect) {
+      void actuator
+        .playEffect('dual-rumble', {
+          startDelay: 0,
+          duration: durationMs,
+          weakMagnitude: Math.max(0, Math.min(1, weak)),
+          strongMagnitude: Math.max(0, Math.min(1, strong)),
+        })
+        .catch(() => {});
+    }
   }
 
   private isTypingInField(target: EventTarget | null): boolean {
@@ -222,7 +289,14 @@ export class InputManager {
 
     const pads = navigator.getGamepads();
     const pad = Array.from(pads).find((p) => p !== null && p.connected);
+    const prevConnected = this.gamepadConnected;
+    const prevFamily = this.gamepadFamily;
     this.gamepadConnected = Boolean(pad);
+    this.gamepadFamily = pad ? detectGamepadFamily(pad.id) : 'generic';
+    this.gamepadName = pad ? this.formatGamepadName(pad.id) : null;
+    if (prevConnected !== this.gamepadConnected || prevFamily !== this.gamepadFamily) {
+      this.onGamepadChange?.(this.gamepadConnected, this.gamepadFamily, this.gamepadName);
+    }
 
     if (!pad) {
       this.gpJumpWasHeld = false;
@@ -260,16 +334,14 @@ export class InputManager {
     if (pad.buttons[12]?.pressed) moveY = -1;
     if (pad.buttons[13]?.pressed) moveY = 1;
 
-    const jumpHeld = Boolean(pad.buttons[0]?.pressed);
-    const dashHeld = Boolean(pad.buttons[6]?.pressed || pad.buttons[4]?.pressed); // LT / LB
-    const shiftHeld = Boolean(
-      pad.buttons[1]?.pressed ||
-        pad.buttons[2]?.pressed ||
-        pad.buttons[5]?.pressed ||
-        pad.buttons[7]?.pressed
-    );
-    const restartHeld = Boolean(pad.buttons[3]?.pressed);
-    const pauseHeld = Boolean(pad.buttons[9]?.pressed);
+    const btnVal = (idx: number) => (pad.buttons[idx]?.value ?? 0) > 0.35 || Boolean(pad.buttons[idx]?.pressed);
+    const anyBound = (indices: number[]) => indices.some((idx) => btnVal(idx));
+    const m = this.gamepadConfig.mapping;
+    const jumpHeld = anyBound(m.jump);
+    const dashHeld = anyBound(m.dash);
+    const shiftHeld = anyBound(m.shift);
+    const restartHeld = anyBound(m.restart);
+    const pauseHeld = anyBound(m.pause);
 
     const jumpPressed = jumpHeld && !this.gpJumpWasHeld;
     const jumpReleased = !jumpHeld && this.gpJumpWasHeld;

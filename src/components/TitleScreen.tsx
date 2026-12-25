@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Diamond, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Shuffle, User, Volume2, VolumeX } from 'lucide-react';
+import { Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, User, Volume2, VolumeX } from 'lucide-react';
+import {
+  formatActionLabel,
+  getGamepadFamilyLabel,
+  type GamepadConfig,
+  type GamepadFamily,
+} from '../storage/gamepadConfig';
 import { SOUNDSCAPE_TRACKS } from '../audio/tracks';
 import { INTERNAL_HEIGHT, INTERNAL_WIDTH } from '../engine/constants';
 import type { Reality } from '../engine/types';
@@ -13,6 +19,12 @@ interface TitleScreenProps {
   totalShards: number;
   isFullscreen: boolean;
   username: string | null;
+  gamepadConnected?: boolean;
+  gamepadFamily?: GamepadFamily;
+  gamepadConfig?: GamepadConfig;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
+  onOpenSettings?: () => void;
   onPlay: () => void;
   onPlayRandom: () => void;
   onOpenLevels: () => void;
@@ -35,6 +47,12 @@ export function TitleScreen({
   totalShards,
   isFullscreen,
   username,
+  gamepadConnected,
+  gamepadFamily = 'generic',
+  gamepadConfig,
+  canInstallApp,
+  onInstallApp,
+  onOpenSettings,
   onPlay,
   onPlayRandom,
   onOpenLevels,
@@ -169,15 +187,50 @@ export function TitleScreen({
         className="absolute inset-0 h-full w-full object-cover"
       />
 
-      {/* Account pill top-left */}
-      <button
-        onClick={onOpenAccount}
-        aria-label="Open account"
-        className="absolute top-4 left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
-      >
-        <User className="h-3.5 w-3.5 text-[#38F2E6]" />
-        {username ? username : 'Sign In'}
-      </button>
+      {/* Account & Install pills top-left */}
+      <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
+        <button
+          onClick={onOpenAccount}
+          aria-label="Open account"
+          className="flex items-center gap-1.5 rounded-full border border-white/20 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFF3D6]/90 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
+        >
+          <User className="h-3.5 w-3.5 text-[#38F2E6]" />
+          {username ? username : 'Sign In'}
+        </button>
+
+        {canInstallApp && onInstallApp && (
+          <button
+            onClick={onInstallApp}
+            aria-label="Install Solstice app"
+            className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/55 px-3 py-2 text-[11px] font-mono-tech text-[#FFD166] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/80 hover:bg-[#191533]/80"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Install App
+          </button>
+        )}
+
+        {gamepadConnected && (
+          <button
+            onClick={onOpenSettings}
+            title="Controller Ready — click to remap"
+            className="flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-[#0B0E1D]/55 px-3 py-2 text-[11px] font-mono-tech text-emerald-200 backdrop-blur-md transition hover:scale-105 hover:border-emerald-300/80"
+          >
+            <Gamepad2 className="h-3.5 w-3.5" />
+            {getGamepadFamilyLabel(gamepadFamily)}
+          </button>
+        )}
+
+        {onOpenSettings && (
+          <button
+            onClick={onOpenSettings}
+            aria-label="Controller settings"
+            title="Controller Mapping & Settings"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-[#0B0E1D]/48 text-[#FFF3D6]/85 backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6]"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        )}
+      </div>
 
       {/* Styles, Audio & Soundscapes top-right */}
       <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
@@ -276,29 +329,51 @@ export function TitleScreen({
           </button>
         </div>
 
-        {/* Subtle keycap strip */}
+        {/* Subtle keycap / controller strip */}
         <div className="mt-10 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-mono-tech text-[#FFF3D6]/60">
           <span className="flex items-center gap-1.5">
             <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
-              WASD
+              {gamepadConnected ? 'L-STICK / D-PAD' : 'WASD'}
             </kbd>
             Move
           </span>
           <span className="flex items-center gap-1.5">
             <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
-              SPACE
+              {gamepadConnected
+                ? gamepadConfig
+                  ? formatActionLabel(gamepadConfig.mapping.jump, gamepadFamily, 1)
+                  : 'A'
+                : 'SPACE'}
             </kbd>
-            Jump
+            Jump / Select
           </span>
           <span className="flex items-center gap-1.5">
             <kbd className="rounded border border-[#38F2E6]/35 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px] text-[#38F2E6]">
-              SHIFT
+              {gamepadConnected
+                ? gamepadConfig
+                  ? formatActionLabel(gamepadConfig.mapping.shift, gamepadFamily, 2)
+                  : 'B / RB'
+                : 'SHIFT'}
             </kbd>
             Phase Shift
           </span>
           <span className="flex items-center gap-1.5">
+            <kbd className="rounded border border-[#34D399]/35 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px] text-[#34D399]">
+              {gamepadConnected
+                ? gamepadConfig
+                  ? formatActionLabel(gamepadConfig.mapping.dash, gamepadFamily, 2)
+                  : 'LB / LT'
+                : 'C'}
+            </kbd>
+            Dash
+          </span>
+          <span className="flex items-center gap-1.5">
             <kbd className="rounded border border-[#FFF3D6]/25 bg-[#0B0E1D]/50 px-1.5 py-0.5 text-[10px]">
-              R
+              {gamepadConnected
+                ? gamepadConfig
+                  ? formatActionLabel(gamepadConfig.mapping.restart, gamepadFamily, 1)
+                  : 'Y'
+                : 'R'}
             </kbd>
             Retry
           </span>

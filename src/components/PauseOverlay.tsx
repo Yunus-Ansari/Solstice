@@ -1,4 +1,4 @@
-import { ArrowLeft, Home, Layers, Music, Palette, Play, RotateCcw, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Smartphone, Volume2, VolumeX } from 'lucide-react';
 
 interface PauseOverlayProps {
   levelName: string;
@@ -12,6 +12,7 @@ interface PauseOverlayProps {
   onReturnToEditor: () => void;
   onOpenSoundscapes: () => void;
   onOpenStyles: () => void;
+  onOpenController: () => void;
   onMainMenu: () => void;
   onToggleMute: () => void;
 }
@@ -28,6 +29,7 @@ export function PauseOverlay({
   onReturnToEditor,
   onOpenSoundscapes,
   onOpenStyles,
+  onOpenController,
   onMainMenu,
   onToggleMute,
 }: PauseOverlayProps) {
@@ -93,13 +95,22 @@ export function PauseOverlay({
             </button>
           </div>
 
-          <button
-            onClick={onCycleTouchPref}
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/5 py-1.5 text-[11px] font-mono-tech text-[#FFF3D6]/75 transition hover:bg-white/10"
-          >
-            <Smartphone className="h-3.5 w-3.5 text-[#38F2E6]" />
-            Touch Pad: {touchPref.toUpperCase()}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={onOpenController}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300/30 bg-emerald-400/10 py-1.5 text-[11px] font-mono-tech text-emerald-200 transition hover:bg-emerald-400/20"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              Controller
+            </button>
+            <button
+              onClick={onCycleTouchPref}
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/5 py-1.5 text-[11px] font-mono-tech text-[#FFF3D6]/75 transition hover:bg-white/10"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-[#38F2E6]" />
+              Touch: {touchPref.toUpperCase()}
+            </button>
+          </div>
 
           <div className="mt-1 grid grid-cols-2 gap-2">
             <button

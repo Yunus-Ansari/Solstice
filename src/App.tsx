@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './audio/audioEngine';
 import { SOUNDSCAPE_TRACKS, getTrackById } from './audio/tracks';
 import { AccountModal } from './components/AccountModal';
+import { ControllerSettingsModal } from './components/ControllerSettingsModal';
 import { CosmeticsModal } from './components/CosmeticsModal';
 import { GameHUD } from './components/GameHUD';
 import { LevelComplete } from './components/LevelComplete';
@@ -15,6 +16,13 @@ import { TitleScreen } from './components/TitleScreen';
 import { FixedTimestepLoop } from './engine/gameLoop';
 import { InputManager } from './engine/input';
 import { GameSimulation } from './engine/simulation';
+import { useGamepadNav } from './hooks/useGamepadNav';
+import {
+  loadGamepadConfig,
+  saveGamepadConfig,
+  type GamepadConfig,
+  type GamepadFamily,
+} from './storage/gamepadConfig';
 import type {
   GameMode,
   GameSnapshot,
@@ -33,6 +41,7 @@ import {
   mergeSaves,
   pushCloudSave,
   registerCloudAccount,
+  submitLeaderboardEntry,
   type CloudUser,
 } from './storage/cloudSync';
 import {
@@ -77,6 +86,11 @@ export default function App() {
   const [showSoundscapes, setShowSoundscapes] = useState(false);
   const [showStyles, setShowStyles] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [showControllerSettings, setShowControllerSettings] = useState(false);
+  const [isRemappingGamepad, setIsRemappingGamepad] = useState(false);
+  const [gamepadConnected, setGamepadConnected] = useState(false);
+  const [gamepadFamily, setGamepadFamily] = useState<GamepadFamily>('generic');
+  const [gamepadConfig, setGamepadConfig] = useState<GamepadConfig>(() => loadGamepadConfig());
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
   const syncTimerRef = useRef<number | null>(null);
@@ -90,6 +104,11 @@ export default function App() {
   const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [records, setRecords] = useState<Record<string, LevelRecord>>(() => loadAllRecords());
   const totalShards = getTotalShardsCollected(records);
+  const completedLevelsCount = Object.values(records).filter((r) => r.completed).length;
+  const [installPromptEvent, setInstallPromptEvent] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
   const [customLevels, setCustomLevels] = useState<LevelData[]>(() => loadCustomLevels());
   const [editorDraft, setEditorDraft] = useState<LevelData | null>(null);
   const [snap, setSnap] = useState<GameSnapshot | null>(null);
@@ -138,10 +157,24 @@ export default function App() {
     window.addEventListener('storage', onStorage);
     document.addEventListener('fullscreenchange', onFullscreenChange);
     window.addEventListener('resize', onResize);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    const onAppInstalled = () => setInstallPromptEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
     return () => {
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
     };
   }, []);
 
@@ -355,21 +388,48 @@ export default function App() {
     const sim = new GameSimulation(CAMPAIGN_LEVELS[0], {
       initialMode: 'title',
       soundHooks: {
-        onJump: () => audio.playJump(),
-        onWallJump: () => audio.playWallJump(),
-        onDash: () => audio.playDash(),
+        onJump: () => {
+          audio.playJump();
+          inputRef.current?.rumble(0.12, 0.04, 35);
+        },
+        onWallJump: () => {
+          audio.playWallJump();
+          inputRef.current?.rumble(0.18, 0.08, 45);
+        },
+        onDash: () => {
+          audio.playDash();
+          inputRef.current?.rumble(0.42, 0.24, 70);
+        },
         onLand: (impact) => audio.playLand(impact),
-        onBounce: () => audio.playBounce(),
+        onBounce: () => {
+          audio.playBounce();
+          inputRef.current?.rumble(0.35, 0.22, 65);
+        },
         onCrumble: () => audio.playCrumble(),
-        onOrbRefill: () => audio.playOrbRefill(),
+        onOrbRefill: () => {
+          audio.playOrbRefill();
+          inputRef.current?.rumble(0.18, 0.06, 40);
+        },
         onPhaseDodge: () => audio.playPhaseDodge(),
-        onCheckpoint: () => audio.playCheckpoint(),
+        onCheckpoint: () => {
+          audio.playCheckpoint();
+          inputRef.current?.rumble(0.22, 0.14, 75);
+        },
         onSplash: () => audio.playSplash(),
         onTurretFire: () => audio.playTurretFire(),
         onEnvironment: (inWater, flow) => audio.setEnvironment(inWater, flow),
-        onShift: (to) => audio.playShift(to),
-        onShiftDenied: () => audio.playShiftDenied(),
-        onShard: (collected) => audio.playShard(collected),
+        onShift: (to) => {
+          audio.playShift(to);
+          inputRef.current?.rumble(0.2, 0.1, 45);
+        },
+        onShiftDenied: () => {
+          audio.playShiftDenied();
+          inputRef.current?.rumble(0.4, 0.3, 90);
+        },
+        onShard: (collected) => {
+          audio.playShard(collected);
+          inputRef.current?.rumble(0.16, 0.08, 40);
+        },
         onRelic: (relicTrackId) => {
           const track = getTrackById(relicTrackId);
           const { unlocked, isNew } = unlockTrackForever(relicTrackId);
@@ -387,8 +447,14 @@ export default function App() {
             isNew,
           };
         },
-        onDeath: () => audio.playDeath(),
-        onComplete: () => audio.playComplete(),
+        onDeath: () => {
+          audio.playDeath();
+          inputRef.current?.rumble(0.75, 0.55, 160);
+        },
+        onComplete: () => {
+          audio.playComplete();
+          inputRef.current?.rumble(0.35, 0.2, 120);
+        },
         onSetReality: (r) => audio.setReality(r),
       },
       onSnapshot: (s) => {
@@ -422,6 +488,14 @@ export default function App() {
           info.ghostFrames
         );
         setRecords(loadAllRecords());
+        if (!info.level.isCustom && !info.level.isRandom) {
+          void submitLeaderboardEntry(
+            info.level.id,
+            info.timeMs,
+            info.deaths,
+            info.shardsCollected
+          );
+        }
         if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = window.setTimeout(() => {
           void pushCloudSave(exportFullLocalSave());
@@ -436,7 +510,16 @@ export default function App() {
     sim.unlockedTracks = loadUnlockedTracks();
     simRef.current = sim;
 
-    const input = new InputManager(() => audio.unlock());
+    const input = new InputManager(() => audio.unlock(), {
+      gamepadConfig: loadGamepadConfig(),
+      onGamepadChange: (connected, family) => {
+        setGamepadConnected(connected);
+        setGamepadFamily(family);
+        if (connected) {
+          input.clearTouchInput();
+        }
+      },
+    });
     input.attach();
     inputRef.current = input;
 
@@ -617,6 +700,42 @@ export default function App() {
     scheduleCloudSync();
   }, [scheduleCloudSync]);
 
+  const handleChangeGamepadConfig = useCallback((next: GamepadConfig) => {
+    setGamepadConfig(next);
+    saveGamepadConfig(next);
+    inputRef.current?.setGamepadConfig(next);
+  }, []);
+
+  const anyModalOpen =
+    showSoundscapes || showStyles || showAccount || showControllerSettings;
+
+  const isInActiveGameplay =
+    (mode === 'playing' || mode === 'testplay') && !anyModalOpen;
+
+  useGamepadNav({
+    enabled: !isInActiveGameplay && !isRemappingGamepad,
+    onBack: () => {
+      if (showControllerSettings) {
+        setShowControllerSettings(false);
+      } else if (showAccount) {
+        setShowAccount(false);
+      } else if (showStyles) {
+        setShowStyles(false);
+      } else if (showSoundscapes) {
+        setShowSoundscapes(false);
+      } else if (mode === 'paused') {
+        handleResume();
+      } else if (mode === 'select' || mode === 'editor') {
+        handleMainMenu();
+      }
+    },
+    onStart: () => {
+      if (mode === 'paused' && !anyModalOpen) {
+        handleResume();
+      }
+    },
+  });
+
   const inCanvasMode =
     mode === 'playing' || mode === 'testplay' || mode === 'paused' || mode === 'complete';
 
@@ -635,6 +754,9 @@ export default function App() {
             <GameHUD
               snap={snap}
               isFullscreen={isFullscreen}
+              gamepadConnected={gamepadConnected}
+              gamepadFamily={gamepadFamily}
+              gamepadConfig={gamepadConfig}
               onRestart={handleRestart}
               onPause={handlePause}
               onToggleMute={toggleMute}
@@ -657,6 +779,7 @@ export default function App() {
               onReturnToEditor={handleReturnToEditor}
               onOpenSoundscapes={() => setShowSoundscapes(true)}
               onOpenStyles={() => setShowStyles(true)}
+              onOpenController={() => setShowControllerSettings(true)}
               onMainMenu={handleMainMenu}
               onToggleMute={toggleMute}
             />
@@ -684,6 +807,15 @@ export default function App() {
             totalShards={totalShards}
             isFullscreen={isFullscreen}
             username={cloudUser?.username ?? null}
+            gamepadConnected={gamepadConnected}
+            gamepadFamily={gamepadFamily}
+            gamepadConfig={gamepadConfig}
+            canInstallApp={Boolean(installPromptEvent)}
+            onInstallApp={() => {
+              if (!installPromptEvent) return;
+              void installPromptEvent.prompt().then(() => setInstallPromptEvent(null));
+            }}
+            onOpenSettings={() => setShowControllerSettings(true)}
             onPlay={handlePlay}
             onPlayRandom={() => handleGenerateRandom()}
             onOpenLevels={handleOpenLevels}
@@ -731,7 +863,7 @@ export default function App() {
 
       {snap &&
         (mode === 'playing' || mode === 'testplay') &&
-        (touchPref === 'on' || (touchPref === 'auto' && isTouchDevice)) && (
+        (touchPref === 'on' || (touchPref === 'auto' && isTouchDevice && !gamepadConnected)) && (
           <MobileControls
             reality={snap.reality}
             dashAvailable={snap.dashAvailable}
@@ -739,10 +871,26 @@ export default function App() {
           />
         )}
 
+      {showControllerSettings && (
+        <ControllerSettingsModal
+          config={gamepadConfig}
+          connected={gamepadConnected}
+          family={gamepadFamily}
+          onChange={handleChangeGamepadConfig}
+          onRemappingChange={setIsRemappingGamepad}
+          onClose={() => setShowControllerSettings(false)}
+        />
+      )}
+
       {showAccount && (
         <AccountModal
           user={cloudUser}
           syncStatus={syncStatus}
+          stats={{
+            totalShards,
+            completedLevels: completedLevelsCount,
+            unlockedTracks: unlockedTracks.length,
+          }}
           onRegister={handleRegister}
           onLogin={handleLogin}
           onLogout={handleLogout}
