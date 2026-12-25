@@ -161,13 +161,20 @@ export function GameHUD({
             </span>
 
             <span
-              title="Air Dash Ready (C / L / E)"
-              className={`h-2.5 w-2.5 rotate-45 rounded-[2px] border transition ${
+              title="Air Dash Charge (recharges on land, bounce, water, thermal, or Dash Refill Orb)"
+              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider transition ${
                 snap.dashAvailable
-                  ? 'border-[#ECFDF5] bg-[#34D399] shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                  : 'border-white/25 bg-white/10'
+                  ? 'border-[#34D399]/75 bg-[#34D399]/20 text-[#A7F3D0] shadow-[0_0_10px_rgba(52,211,153,0.45)]'
+                  : 'border-white/15 bg-white/5 text-white/35'
               }`}
-            />
+            >
+              <span
+                className={`h-2 w-2 rotate-45 rounded-[1px] ${
+                  snap.dashAvailable ? 'bg-[#34D399]' : 'border border-white/35 bg-transparent'
+                }`}
+              />
+              {snap.dashAvailable ? 'DASH 1/1' : 'DASH 0/1'}
+            </span>
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1.5">

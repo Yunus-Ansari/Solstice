@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './audio/audioEngine';
 import { SOUNDSCAPE_TRACKS, getTrackById } from './audio/tracks';
 import { AccountModal } from './components/AccountModal';
+import { AchievementsModal } from './components/AchievementsModal';
 import { ControllerSettingsModal } from './components/ControllerSettingsModal';
+import { computeAchievements } from './storage/achievements';
 import { CosmeticsModal } from './components/CosmeticsModal';
+import { DownloadModal } from './components/DownloadModal';
 import { GameHUD } from './components/GameHUD';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { TwoPlayerSetupModal } from './components/TwoPlayerSetupModal';
 import { LevelComplete } from './components/LevelComplete';
 import { LevelEditor } from './components/LevelEditor';
 import { LevelSelect } from './components/LevelSelect';
@@ -14,7 +19,7 @@ import { RotatePrompt } from './components/RotatePrompt';
 import { SoundscapeDrawer } from './components/SoundscapeDrawer';
 import { TitleScreen } from './components/TitleScreen';
 import { FixedTimestepLoop } from './engine/gameLoop';
-import { InputManager } from './engine/input';
+import { InputManager, type PlayerInputSource } from './engine/input';
 import { GameSimulation } from './engine/simulation';
 import { useGamepadNav } from './hooks/useGamepadNav';
 import {
@@ -44,6 +49,11 @@ import {
   submitLeaderboardEntry,
   type CloudUser,
 } from './storage/cloudSync';
+import {
+  loadActivePetId,
+  saveActivePetId,
+  type CompanionPet,
+} from './storage/cosmetics';
 import {
   applyFullLocalSave,
   deleteCustomLevel,
@@ -75,6 +85,7 @@ export default function App() {
   const [unlockedTracks, setUnlockedTracks] = useState<string[]>(() => loadUnlockedTracks());
   const [activeTrackId, setActiveTrackId] = useState<string>(() => loadActiveTrackId());
   const [activeStyleId, setActiveStyleId] = useState<string>(() => loadActiveStyleId());
+  const [activePetId, setActivePetId] = useState<CompanionPet['id']>(() => loadActivePetId());
   const [touchPref, setTouchPref] = useState<'auto' | 'on' | 'off'>(() =>
     loadTouchControlsPreference()
   );
@@ -86,6 +97,23 @@ export default function App() {
   const [showSoundscapes, setShowSoundscapes] = useState(false);
   const [showStyles, setShowStyles] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [showDownload, setShowDownload] = useState(false);
+  const isNativeOrInstalledApp =
+    typeof window !== 'undefined' &&
+    (Boolean(
+      (window as unknown as { solsticeDesktop?: { isDesktop?: boolean } }).solsticeDesktop
+        ?.isDesktop
+    ) ||
+      Boolean(
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+          ?.isNativePlatform?.()
+      ) ||
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true);
+  const [twoPlayerSetupMode, setTwoPlayerSetupMode] = useState<'coop' | 'versus' | null>(null);
   const [showControllerSettings, setShowControllerSettings] = useState(false);
   const [isRemappingGamepad, setIsRemappingGamepad] = useState(false);
   const [gamepadConnected, setGamepadConnected] = useState(false);
@@ -287,6 +315,15 @@ export default function App() {
     }
     scheduleCloudSync();
   }, [scheduleCloudSync]);
+
+  const handleSelectPet = useCallback((petId: CompanionPet['id']) => {
+    setActivePetId(petId);
+    saveActivePetId(petId);
+    if (simRef.current) {
+      simRef.current.activePetId = petId;
+      simRef.current.emitSnapshot();
+    }
+  }, []);
 
   const handleCycleTouchPref = useCallback(() => {
     setTouchPref((prev) => {
@@ -507,6 +544,7 @@ export default function App() {
     sim.volume = audio.getVolume();
     sim.activeTrackId = loadActiveTrackId();
     sim.activeStyleId = loadActiveStyleId();
+    sim.activePetId = loadActivePetId();
     sim.unlockedTracks = loadUnlockedTracks();
     simRef.current = sim;
 
@@ -525,12 +563,13 @@ export default function App() {
 
     const loop = new FixedTimestepLoop(
       (dt) => {
-        const activeGameplay =
-          sim.mode === 'playing' || sim.mode === 'testplay' || sim.mode === 'paused';
+        const activeGameplay = sim.mode === 'playing' || sim.mode === 'testplay';
         input.setEnabled(activeGameplay);
         const state = input.consumeTick();
+        const state2 =
+          sim.twoPlayerMode !== 'off' ? input.consumeTickP2() : undefined;
         sim.gamepadConnected = input.gamepadConnected;
-        sim.step(state, dt);
+        sim.step(state, dt, state2);
       },
       (_alpha, fps) => {
         sim.fps = fps;
@@ -560,6 +599,13 @@ export default function App() {
   const startLevel = useCallback(
     (level: LevelData, campaignIndex: number, fromEditor = false) => {
       unlockAudio();
+      if (!level.isCustom && !level.isRandom && campaignIndex >= 0) {
+        try {
+          localStorage.setItem('solstice_last_level_v1', level.id);
+        } catch {
+          // Ignore storage errors
+        }
+      }
       const sim = simRef.current;
       if (!sim) return;
       const latestRecords = loadAllRecords();
@@ -613,8 +659,35 @@ export default function App() {
   );
 
   const handlePlay = useCallback(() => {
-    startLevel(CAMPAIGN_LEVELS[0], 0, false);
+    inputRef.current?.setTwoPlayerSources('any', 'arrows');
+    if (simRef.current) simRef.current.twoPlayerMode = 'off';
+    // Resume from the last campaign level the player played!
+    let targetIdx = 0;
+    try {
+      const savedId = localStorage.getItem('solstice_last_level_v1');
+      if (savedId) {
+        const found = CAMPAIGN_LEVELS.findIndex((l) => l.id === savedId);
+        if (found >= 0) targetIdx = found;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    startLevel(CAMPAIGN_LEVELS[targetIdx], targetIdx, false);
   }, [startLevel]);
+
+  const handlePlay2P = useCallback((p2Mode: 'coop' | 'versus') => {
+    setTwoPlayerSetupMode(p2Mode);
+  }, []);
+
+  const handleStart2P = useCallback(
+    (p1Source: PlayerInputSource, p2Source: PlayerInputSource, p2Mode: 'coop' | 'versus') => {
+      setTwoPlayerSetupMode(null);
+      inputRef.current?.setTwoPlayerSources(p1Source, p2Source);
+      if (simRef.current) simRef.current.twoPlayerMode = p2Mode;
+      startLevel(CAMPAIGN_LEVELS[0], 0, false);
+    },
+    [startLevel]
+  );
 
   const handleOpenLevels = useCallback(() => {
     unlockAudio();
@@ -707,16 +780,30 @@ export default function App() {
   }, []);
 
   const anyModalOpen =
-    showSoundscapes || showStyles || showAccount || showControllerSettings;
+    showSoundscapes ||
+    showStyles ||
+    showAccount ||
+    showLeaderboard ||
+    showAchievements ||
+    showDownload ||
+    twoPlayerSetupMode !== null ||
+    showControllerSettings;
 
   const isInActiveGameplay =
     (mode === 'playing' || mode === 'testplay') && !anyModalOpen;
 
   useGamepadNav({
     enabled: !isInActiveGameplay && !isRemappingGamepad,
+    mapping: gamepadConfig.mapping,
     onBack: () => {
       if (showControllerSettings) {
         setShowControllerSettings(false);
+      } else if (showDownload) {
+        setShowDownload(false);
+      } else if (showAchievements) {
+        setShowAchievements(false);
+      } else if (showLeaderboard) {
+        setShowLeaderboard(false);
       } else if (showAccount) {
         setShowAccount(false);
       } else if (showStyles) {
@@ -810,18 +897,17 @@ export default function App() {
             gamepadConnected={gamepadConnected}
             gamepadFamily={gamepadFamily}
             gamepadConfig={gamepadConfig}
-            canInstallApp={Boolean(installPromptEvent)}
-            onInstallApp={() => {
-              if (!installPromptEvent) return;
-              void installPromptEvent.prompt().then(() => setInstallPromptEvent(null));
-            }}
+            onOpenDownload={isNativeOrInstalledApp ? undefined : () => setShowDownload(true)}
             onOpenSettings={() => setShowControllerSettings(true)}
             onPlay={handlePlay}
+            onPlay2P={handlePlay2P}
             onPlayRandom={() => handleGenerateRandom()}
             onOpenLevels={handleOpenLevels}
             onOpenEditor={() => handleOpenEditor(null)}
             onOpenSoundscapes={() => setShowSoundscapes(true)}
             onOpenStyles={() => setShowStyles(true)}
+            onOpenLeaderboard={() => setShowLeaderboard(true)}
+            onOpenAchievements={() => setShowAchievements(true)}
             onOpenAccount={() => setShowAccount(true)}
             onToggleFullscreen={handleToggleFullscreen}
             onToggleMute={toggleMute}
@@ -882,6 +968,49 @@ export default function App() {
         />
       )}
 
+      {showDownload && (
+        <DownloadModal
+          canInstallPwa={Boolean(installPromptEvent)}
+          onInstallPwa={() => {
+            if (!installPromptEvent) return;
+            void installPromptEvent.prompt().then(() => {
+              setInstallPromptEvent(null);
+              setShowDownload(false);
+            });
+          }}
+          onClose={() => setShowDownload(false)}
+        />
+      )}
+
+      {twoPlayerSetupMode && (
+        <TwoPlayerSetupModal
+          mode={twoPlayerSetupMode}
+          onStart={handleStart2P}
+          onClose={() => setTwoPlayerSetupMode(null)}
+        />
+      )}
+
+      {showAchievements && (
+        <AchievementsModal
+          achievements={computeAchievements(
+            records,
+            unlockedTracks,
+            customLevels,
+            CAMPAIGN_LEVELS.length
+          )}
+          onClose={() => setShowAchievements(false)}
+        />
+      )}
+
+      {showLeaderboard && (
+        <LeaderboardModal
+          levels={CAMPAIGN_LEVELS}
+          initialLevelId={snap?.levelId && !snap.isCustom && !snap.isRandom ? snap.levelId : CAMPAIGN_LEVELS[0].id}
+          currentUsername={cloudUser?.username ?? null}
+          onClose={() => setShowLeaderboard(false)}
+        />
+      )}
+
       {showAccount && (
         <AccountModal
           user={cloudUser}
@@ -903,7 +1032,9 @@ export default function App() {
         <CosmeticsModal
           totalShards={totalShards}
           activeStyleId={activeStyleId}
+          activePetId={activePetId}
           onSelectStyle={handleSelectStyle}
+          onSelectPet={handleSelectPet}
           onClose={() => setShowStyles(false)}
         />
       )}

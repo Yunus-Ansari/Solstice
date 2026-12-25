@@ -7,6 +7,14 @@ import {
 } from '../storage/gamepadConfig';
 import type { InputState } from './types';
 
+export type PlayerInputSource = 'wasd' | 'arrows' | 'pad0' | 'pad1';
+
+interface SourceEdgeState {
+  jump: boolean;
+  dash: boolean;
+  shift: boolean;
+}
+
 const JUMP_KEYS = new Set(['Space', 'KeyZ', 'KeyW', 'ArrowUp']);
 const SHIFT_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyX', 'KeyJ', 'KeyK']);
 const DASH_KEYS = new Set(['KeyC', 'KeyL', 'KeyE']);
@@ -26,6 +34,12 @@ export class InputManager {
   private restartQueued = false;
   private pauseQueued = false;
   private anyActionQueued = false;
+
+  // Player input source assignments ('any' in 1P mode; isolated sources in 2P mode!)
+  public p1Source: PlayerInputSource | 'any' = 'any';
+  public p2Source: PlayerInputSource = 'arrows';
+  private p1Edge: SourceEdgeState = { jump: false, dash: false, shift: false };
+  private p2Edge: SourceEdgeState = { jump: false, dash: false, shift: false };
 
   // Gamepad edge tracking
   private gpJumpWasHeld = false;
@@ -127,10 +141,39 @@ export class InputManager {
   }
 
   public setEnabled(enabled: boolean): void {
+    if (enabled && !this.enabled) {
+      this.syncHeldButtons();
+    }
     this.enabled = enabled;
     if (!enabled) {
       this.clearQueues();
     }
+  }
+
+  /**
+   * Snapshots currently held gamepad buttons so transitioning from menu -> gameplay
+   * never phantom-triggers Pause, Jump, Shift, Dash, or Retry on the first tick.
+   */
+  public syncHeldButtons(): void {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    const pad = Array.from(navigator.getGamepads()).find((p) => p !== null && p.connected);
+    if (!pad) {
+      this.gpJumpWasHeld = false;
+      this.gpDashWasHeld = false;
+      this.gpShiftWasHeld = false;
+      this.gpRestartWasHeld = false;
+      this.gpPauseWasHeld = false;
+      return;
+    }
+    const btnVal = (idx: number) =>
+      (pad.buttons[idx]?.value ?? 0) > 0.35 || Boolean(pad.buttons[idx]?.pressed);
+    const anyBound = (indices: number[]) => indices.some((idx) => btnVal(idx));
+    const m = this.gamepadConfig.mapping;
+    this.gpJumpWasHeld = anyBound(m.jump);
+    this.gpDashWasHeld = anyBound(m.dash);
+    this.gpShiftWasHeld = anyBound(m.shift);
+    this.gpRestartWasHeld = anyBound(m.restart);
+    this.gpPauseWasHeld = anyBound(m.pause);
   }
 
   public clearQueues(): void {
@@ -373,7 +416,133 @@ export class InputManager {
     };
   }
 
+  public setTwoPlayerSources(p1: PlayerInputSource | 'any', p2: PlayerInputSource): void {
+    this.p1Source = p1;
+    this.p2Source = p2;
+    this.p1Edge = { jump: false, dash: false, shift: false };
+    this.p2Edge = { jump: false, dash: false, shift: false };
+    this.clearQueues();
+  }
+
+  private readIsolatedSource(source: PlayerInputSource, edge: SourceEdgeState): InputState {
+    if (!this.enabled) {
+      edge.jump = false;
+      edge.dash = false;
+      edge.shift = false;
+      return {
+        moveX: 0,
+        moveY: 0,
+        jumpHeld: false,
+        jumpPressed: false,
+        jumpReleased: false,
+        dashPressed: false,
+        shiftPressed: false,
+        restartPressed: false,
+        pausePressed: false,
+        anyActionPressed: false,
+      };
+    }
+
+    let moveX = 0;
+    let moveY = 0;
+    let jumpHeld = false;
+    let dashHeld = false;
+    let shiftHeld = false;
+    let restartPressed = false;
+    let pausePressed = false;
+
+    if (source === 'wasd') {
+      moveX = (this.keysHeld.has('KeyD') ? 1 : 0) - (this.keysHeld.has('KeyA') ? 1 : 0);
+      moveY = (this.keysHeld.has('KeyS') ? 1 : 0) - (this.keysHeld.has('KeyW') ? 1 : 0);
+      jumpHeld = this.keysHeld.has('Space') || this.keysHeld.has('KeyZ') || this.keysHeld.has('KeyW');
+      shiftHeld = this.keysHeld.has('ShiftLeft') || this.keysHeld.has('KeyX');
+      dashHeld = this.keysHeld.has('KeyC') || this.keysHeld.has('KeyE');
+    } else if (source === 'arrows') {
+      moveX = (this.keysHeld.has('ArrowRight') ? 1 : 0) - (this.keysHeld.has('ArrowLeft') ? 1 : 0);
+      moveY = (this.keysHeld.has('ArrowDown') ? 1 : 0) - (this.keysHeld.has('ArrowUp') ? 1 : 0);
+      jumpHeld =
+        this.keysHeld.has('ArrowUp') ||
+        this.keysHeld.has('Enter') ||
+        this.keysHeld.has('Period');
+      shiftHeld = this.keysHeld.has('ShiftRight') || this.keysHeld.has('KeyK');
+      dashHeld = this.keysHeld.has('KeyL') || this.keysHeld.has('Semicolon');
+    } else {
+      const targetSlot = source === 'pad0' ? 0 : 1;
+      const pads =
+        typeof navigator !== 'undefined' && navigator.getGamepads
+          ? Array.from(navigator.getGamepads()).filter((p) => p !== null && p.connected)
+          : [];
+      const pad = pads[targetSlot];
+      if (pad) {
+        const ax = pad.axes[0] ?? 0;
+        const ay = pad.axes[1] ?? 0;
+        if (Math.abs(ax) > GAMEPAD_DEADZONE) {
+          moveX = Math.sign(ax) * Math.min(1, (Math.abs(ax) - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE));
+        }
+        if (Math.abs(ay) > GAMEPAD_DEADZONE) {
+          moveY = Math.sign(ay) * Math.min(1, (Math.abs(ay) - GAMEPAD_DEADZONE) / (1 - GAMEPAD_DEADZONE));
+        }
+        if (pad.buttons[14]?.pressed) moveX = -1;
+        if (pad.buttons[15]?.pressed) moveX = 1;
+        if (pad.buttons[12]?.pressed) moveY = -1;
+        if (pad.buttons[13]?.pressed) moveY = 1;
+
+        const btnVal = (idx: number) =>
+          (pad.buttons[idx]?.value ?? 0) > 0.35 || Boolean(pad.buttons[idx]?.pressed);
+        const m = this.gamepadConfig.mapping;
+        jumpHeld = m.jump.some(btnVal);
+        shiftHeld = m.shift.some(btnVal);
+        dashHeld = m.dash.some(btnVal);
+        if (source === 'pad0') {
+          const rHeld = m.restart.some(btnVal);
+          const pHeld = m.pause.some(btnVal);
+          restartPressed = rHeld && !this.gpRestartWasHeld;
+          pausePressed = pHeld && !this.gpPauseWasHeld;
+          this.gpRestartWasHeld = rHeld;
+          this.gpPauseWasHeld = pHeld;
+        }
+      }
+    }
+
+    const jumpPressed = jumpHeld && !edge.jump;
+    const jumpReleased = !jumpHeld && edge.jump;
+    const shiftPressed = shiftHeld && !edge.shift;
+    const dashPressed = dashHeld && !edge.dash;
+    edge.jump = jumpHeld;
+    edge.shift = shiftHeld;
+    edge.dash = dashHeld;
+
+    if (jumpPressed || dashPressed || shiftPressed || Math.abs(moveX) > 0.1) {
+      this.onUserGesture?.();
+    }
+
+    return {
+      moveX,
+      moveY,
+      jumpHeld,
+      jumpPressed,
+      jumpReleased,
+      dashPressed,
+      shiftPressed,
+      restartPressed,
+      pausePressed,
+      anyActionPressed: jumpPressed || dashPressed || shiftPressed || Math.abs(moveX) > 0.1,
+    };
+  }
+
+  public consumeTickP2(): InputState {
+    return this.readIsolatedSource(this.p2Source, this.p2Edge);
+  }
+
   public consumeTick(): InputState {
+    // In 2-player mode, isolate Player 1 strictly to their chosen input source!
+    if (this.p1Source !== 'any') {
+      const p1 = this.readIsolatedSource(this.p1Source, this.p1Edge);
+      p1.restartPressed = p1.restartPressed || this.restartQueued;
+      p1.pausePressed = p1.pausePressed || this.pauseQueued;
+      this.clearQueues();
+      return p1;
+    }
     const left = Array.from(LEFT_KEYS).some((k) => this.keysHeld.has(k));
     const right = Array.from(RIGHT_KEYS).some((k) => this.keysHeld.has(k));
     const up = Array.from(UP_KEYS).some((k) => this.keysHeld.has(k));
@@ -390,7 +559,19 @@ export class InputManager {
     this.touchDashWasHeld = this.touchDashHeld;
     this.touchShiftWasHeld = this.touchShiftHeld;
 
-    const gp = this.readGamepad();
+    const gp = this.enabled
+      ? this.readGamepad()
+      : {
+          moveX: 0,
+          moveY: 0,
+          jumpHeld: false,
+          jumpPressed: false,
+          jumpReleased: false,
+          dashPressed: false,
+          shiftPressed: false,
+          restartPressed: false,
+          pausePressed: false,
+        };
     const moveX =
       Math.abs(kbMoveX) > 0
         ? kbMoveX

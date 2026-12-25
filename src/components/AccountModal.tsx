@@ -144,14 +144,14 @@ export function AccountModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070F]/80 p-4 backdrop-blur-md"
+      className="solstice-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Solstice Cloud Account"
     >
       <div
-        className="relative w-full max-w-[440px] overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-b from-[#131932]/95 via-[#0E1226]/98 to-[#090C1A]/98 p-6 text-[#FFF3D6] shadow-[0_28px_90px_rgba(0,0,0,0.75)]"
+        className="solstice-modal-card relative w-full max-w-[440px] overflow-hidden p-6 text-[#FFF3D6] sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Ambient Solar / Eclipse corner glows */}

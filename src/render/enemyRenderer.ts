@@ -34,10 +34,12 @@ export function drawEnemies(
 
   for (const p of projectiles) {
     const active = p.kind === reality;
+    const angle = Math.atan2(p.vy, p.vx);
     ctx.save();
     ctx.translate(p.x, p.y);
+    ctx.rotate(angle);
     if (!active) {
-      ctx.strokeStyle = 'rgba(56, 242, 230, 0.55)';
+      ctx.strokeStyle = p.kind === 'solar' ? 'rgba(255, 209, 102, 0.55)' : 'rgba(56, 242, 230, 0.55)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([2, 2]);
       ctx.beginPath();
@@ -46,17 +48,32 @@ export function drawEnemies(
       ctx.restore();
       continue;
     }
-    ctx.fillStyle = 'rgba(255, 78, 121, 0.35)';
+    const outer = p.kind === 'solar' ? 'rgba(255, 107, 53, 0.42)' : 'rgba(56, 242, 230, 0.38)';
+    const mid = p.kind === 'solar' ? '#FF5E3A' : '#22D3EE';
+    const core = '#FFFDF5';
+    // Directional plasma comet tail
+    const tail = ctx.createLinearGradient(-p.radius * 3.4, 0, p.radius, 0);
+    tail.addColorStop(0, 'rgba(0,0,0,0)');
+    tail.addColorStop(1, outer);
+    ctx.fillStyle = tail;
+    ctx.beginPath();
+    ctx.moveTo(p.radius * 0.4, -p.radius * 0.9);
+    ctx.lineTo(-p.radius * 3.4, 0);
+    ctx.lineTo(p.radius * 0.4, p.radius * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    // Crisp glowing orb core
+    ctx.fillStyle = outer;
     ctx.beginPath();
     ctx.arc(0, 0, p.radius + 4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FF4E79';
+    ctx.fillStyle = mid;
     ctx.beginPath();
     ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FFE5EC';
+    ctx.fillStyle = core;
     ctx.beginPath();
-    ctx.arc(0, 0, p.radius * 0.45, 0, Math.PI * 2);
+    ctx.arc(p.radius * 0.15, 0, p.radius * 0.46, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

@@ -104,7 +104,75 @@ export class SolsticeRenderer {
     const sy = Math.round(shakeY * 10) / 10;
 
     const sw = sim.shockwave;
-    if (sw.active) {
+    if (sim.twoPlayerMode === 'versus' && sim.player2) {
+      // Dedicated Top / Bottom Split-Screen with accurate per-player vertical centering (never clips players!)
+      const halfH = INTERNAL_HEIGHT / 2;
+      const worldH = Math.max(INTERNAL_HEIGHT, sim.level.rows * 32);
+      const renderPane = (
+        topY: number,
+        cam: { x: number; y: number },
+        focusCenterY: number,
+        label: string,
+        accent: string
+      ) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, topY, INTERNAL_WIDTH, halfH);
+        ctx.clip();
+        const maxVertOffset = Math.max(0, worldH - halfH);
+        const vertOffset = Math.max(
+          0,
+          Math.min(maxVertOffset, focusCenterY - cam.y - halfH * 0.52)
+        );
+        ctx.translate(sx, topY - vertOffset + sy);
+        const origCamX = sim.camera.x;
+        const origCamY = sim.camera.y;
+        sim.camera.x = cam.x;
+        sim.camera.y = cam.y;
+        this.renderWorldPass(
+          ctx,
+          sim.level,
+          sim.reality,
+          sim.time,
+          sim.player.x,
+          sim.player.y,
+          sim.shards,
+          sim.player.phaseLockDenyTimer,
+          sim
+        );
+        sim.camera.x = origCamX;
+        sim.camera.y = origCamY;
+        ctx.restore();
+
+        // Crisp subtle pane pill
+        ctx.save();
+        ctx.fillStyle = 'rgba(7, 9, 20, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(12, topY + 10, 48, 18, 9);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.fillStyle = accent;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, 36, topY + 22);
+        ctx.restore();
+      };
+
+      renderPane(0, sim.camera, sim.player.y + sim.player.h / 2, 'P1', '#FFD166');
+      renderPane(halfH, sim.camera2, sim.player2.y + sim.player2.h / 2, 'P2', '#38F2E6');
+
+      // Sleek Solar -> Eclipse glowing split divider line
+      ctx.save();
+      const divGrad = ctx.createLinearGradient(0, 0, INTERNAL_WIDTH, 0);
+      divGrad.addColorStop(0, '#FFD166');
+      divGrad.addColorStop(0.5, '#FFF7DF');
+      divGrad.addColorStop(1, '#38F2E6');
+      ctx.fillStyle = divGrad;
+      ctx.fillRect(0, halfH - 1.5, INTERNAL_WIDTH, 3);
+      ctx.restore();
+    } else if (sw.active) {
       // Ensure offscreen buffers match main canvas backing pixels 1:1
       if (
         this.fromBuffer.width !== this.canvas.width ||
@@ -261,13 +329,112 @@ export class SolsticeRenderer {
       drawEnemies(ctx, sim.enemies, sim.projectiles, reality, time);
     }
 
+    // Eclipse Sovereign interactive boss (Level 16) — multi-layered menacing silhouette with firing telegraph!
+    if (level.id === 'level-16') {
+      const bx = sim.bossX;
+      const by = sim.bossY;
+      const charging = sim.bossFireTimer < 0.6;
+      const chargeT = charging ? 1 - sim.bossFireTimer / 0.6 : 0;
+      const accent = reality === 'solar' ? '#FF7B2F' : '#38F2E6';
+      const gold = reality === 'solar' ? '#FFD166' : '#A5F3FC';
+
+      ctx.save();
+      ctx.translate(bx, by);
+
+      // Sweeping shadowy eclipse wing tendrils
+      ctx.fillStyle = reality === 'solar' ? '#2A1018' : '#0B162C';
+      for (const side of [-1, 1]) {
+        const flap = Math.sin(time * 2.8) * 10;
+        ctx.beginPath();
+        ctx.moveTo(side * 10, -8);
+        ctx.quadraticCurveTo(side * 56, -24 + flap, side * 78, 8 + flap * 0.6);
+        ctx.quadraticCurveTo(side * 42, 16, side * 12, 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Pulsing threat aura (swells brighter during charge telegraph!)
+      const auraR = 46 + Math.sin(time * 4) * 4 + chargeT * 18;
+      const auraGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, auraR);
+      auraGrad.addColorStop(0, charging ? `${accent}AA` : `${accent}44`);
+      auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Counter-rotating jagged outer crown blades
+      ctx.save();
+      ctx.rotate(time * 0.9);
+      ctx.fillStyle = gold;
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(Math.PI / 4);
+        ctx.beginPath();
+        ctx.moveTo(-4, -26);
+        ctx.lineTo(0, -39 - (charging ? chargeT * 6 : 0));
+        ctx.lineTo(4, -26);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Inner obsidian sovereign armored shell
+      ctx.fillStyle = '#090915';
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = gold;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Fierce glowing slit eye tracking the player (flares white right before firing!)
+      const lookX = Math.sign(sim.player.x - bx) * 4.5;
+      const lookY = Math.max(-3, Math.min(3, (sim.player.y - by) * 0.015));
+      ctx.fillStyle = charging ? '#FFFFFF' : accent;
+      ctx.beginPath();
+      ctx.ellipse(lookX, lookY, 11 + chargeT * 3, 3.8 + chargeT * 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#05050D';
+      ctx.beginPath();
+      ctx.ellipse(lookX, lookY, 2.2, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
     // Personal-best Ghost Replay silhouette racing beside the player
     const ghost = sim.getGhostPose();
     if (ghost) {
       drawGhostTraveler(ctx, ghost.x, ghost.y, ghost.facing, ghost.reality);
     }
 
-    drawCharacter(ctx, sim.player, pal, reality, time, getStyleById(sim.activeStyleId));
+    // Render Player 2 when Local 2-Player Co-Op / Versus is active
+    if (sim.player2 && sim.twoPlayerMode !== 'off') {
+      drawCharacter(ctx, sim.player2, pal, reality, time, getStyleById(sim.p2StyleId), 'moonlet');
+      if (!sim.player2.dead) {
+        ctx.save();
+        ctx.font = 'bold 9px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#38F2E6';
+        ctx.fillText('P2', sim.player2.x + sim.player2.w / 2, sim.player2.y - 16);
+        ctx.restore();
+      }
+    }
+
+    drawCharacter(ctx, sim.player, pal, reality, time, getStyleById(sim.activeStyleId), sim.activePetId);
+    if (sim.twoPlayerMode !== 'off' && !sim.player.dead) {
+      ctx.save();
+      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFD166';
+      ctx.fillText('P1', sim.player.x + sim.player.w / 2, sim.player.y - 16);
+      ctx.restore();
+    }
     this.drawParticles(ctx, sim);
     ctx.restore();
   }
@@ -285,6 +452,38 @@ export class SolsticeRenderer {
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Dynamic atmospheric weather (golden sand gusts in Solar, drifting aurora snow in Eclipse!)
+    if (sim.reality === 'solar') {
+      ctx.strokeStyle = 'rgba(255, 224, 150, 0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 10; i++) {
+        const wx = ((sim.time * (145 + (i % 4) * 38) + i * 137) % (INTERNAL_WIDTH + 120)) - 60;
+        const wy = ((i * 59 + Math.sin(sim.time * 1.1 + i) * 18) % INTERNAL_HEIGHT + INTERNAL_HEIGHT) % INTERNAL_HEIGHT;
+        const len = 26 + (i % 3) * 16;
+        ctx.globalAlpha = 0.14 + 0.1 * Math.sin(sim.time * 2 + i);
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + len, wy + 2.5);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(186, 250, 255, 0.65)';
+      for (let i = 0; i < 20; i++) {
+        const sx =
+          ((i * 83 - sim.time * (14 + (i % 3) * 7) + Math.sin(sim.time * 1.3 + i) * 16) %
+            INTERNAL_WIDTH +
+            INTERNAL_WIDTH) %
+          INTERNAL_WIDTH;
+        const sy = (sim.time * (28 + (i % 4) * 12) + i * 67) % INTERNAL_HEIGHT;
+        const r = 0.9 + (i % 3) * 0.55;
+        ctx.globalAlpha = 0.28 + 0.32 * Math.abs(Math.sin(sim.time * 1.9 + i));
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }

@@ -624,64 +624,104 @@ function drawOasisWater(
 ): void {
   const x = c * TILE_SIZE;
   const y = r * TILE_SIZE;
-  const isSurface = !isWaterCell(level, c, r - 1);
+  const tileAbove = getTileAt(level, c, r - 1);
+  // Only render a wave crest when exposed to OPEN AIR (never under a solid stone overhang!)
+  const isSurface =
+    !isWaterCell(level, c, r - 1) &&
+    tileAbove !== 'UNIVERSAL_SOLID' &&
+    tileAbove !== 'CRUMBLE_BLOCK';
   const leftEdge = !isWaterCell(level, c - 1, r);
   const rightEdge = !isWaterCell(level, c + 1, r);
 
-  // Compute depth tier cheaply (0 = surface, 1 = mid, 2+ = deep oasis teal)
+  // Find true vertical distance from the top water surface for smooth unified depth gradient
   let depth = 0;
-  if (!isSurface) {
-    depth = isWaterCell(level, c, r - 2) ? 2 : 1;
+  let rr = r - 1;
+  while (rr >= 0 && isWaterCell(level, c, rr)) {
+    depth++;
+    rr--;
   }
 
-  // Seamless flat layered fills (zero grid seams, super efficient!)
-  ctx.fillStyle =
-    depth === 0
-      ? 'rgba(45, 212, 191, 0.56)'
-      : depth === 1
-      ? 'rgba(20, 158, 158, 0.68)'
-      : 'rgba(13, 108, 118, 0.78)';
-  ctx.fillRect(x, y, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
+  // Smooth continuous translucent depth gradient (zero grid seams!)
+  const bodyGrad = ctx.createLinearGradient(x, y, x, y + TILE_SIZE);
+  if (depth === 0) {
+    bodyGrad.addColorStop(0, 'rgba(94, 234, 212, 0.50)');
+    bodyGrad.addColorStop(1, 'rgba(20, 184, 166, 0.62)');
+  } else if (depth === 1) {
+    bodyGrad.addColorStop(0, 'rgba(20, 184, 166, 0.62)');
+    bodyGrad.addColorStop(1, 'rgba(13, 130, 138, 0.72)');
+  } else {
+    bodyGrad.addColorStop(0, 'rgba(13, 130, 138, 0.72)');
+    bodyGrad.addColorStop(1, 'rgba(10, 82, 98, 0.84)');
+  }
+  ctx.fillStyle = bodyGrad;
+  ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
   if (!isThumb) {
-    // Soft sun-dappled caustic ribbons on surface/shallow tiles
-    if (depth === 0) {
-      const causticShift = Math.sin(time * 2.2 + c * 0.85) * 4;
-      ctx.fillStyle = 'rgba(204, 251, 241, 0.22)';
-      ctx.fillRect(x + 4 + causticShift * 0.4, y + 8, TILE_SIZE * 0.55, 2.5);
-    } else if ((c + r) % 2 === 0) {
-      // Gentle rising bubbles inside deep basin
-      const by = (time * 18 + c * 11 + r * 7) % (TILE_SIZE - 4);
-      ctx.fillStyle = 'rgba(224, 255, 250, 0.34)';
+    // Soft slanting golden-aqua sun-ray caustic shafts through the oasis
+    const rayPulse = 0.08 + 0.05 * Math.sin(time * 1.8 + c * 0.9);
+    if ((c + r) % 2 === 0) {
+      ctx.fillStyle = `rgba(204, 251, 241, ${rayPulse})`;
       ctx.beginPath();
-      ctx.arc(x + 10 + ((c * 7) % 12), y + TILE_SIZE - by, 1.9, 0, Math.PI * 2);
+      ctx.moveTo(x + 4, y);
+      ctx.lineTo(x + 15, y);
+      ctx.lineTo(x + 26, y + TILE_SIZE);
+      ctx.lineTo(x + 12, y + TILE_SIZE);
+      ctx.closePath();
       ctx.fill();
     }
 
-    // Subtle dark water-wall contact shading on basin edges
-    ctx.fillStyle = 'rgba(8, 47, 56, 0.32)';
-    if (leftEdge) ctx.fillRect(x, y, 2.5, TILE_SIZE);
-    if (rightEdge) ctx.fillRect(x + TILE_SIZE - 2.5, y, 2.5, TILE_SIZE);
+    // Gentle rising shimmering bubbles inside deeper water
+    if (depth >= 1 && (c * 3 + r) % 2 === 0) {
+      const by = (time * 18 + c * 13 + r * 7) % (TILE_SIZE - 4);
+      const bx = x + 10 + ((c * 7) % 14) + Math.sin(time * 2.5 + c) * 2.5;
+      ctx.strokeStyle = 'rgba(224, 255, 250, 0.48)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(bx, y + TILE_SIZE - by, 1.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Soft basin wall contact shading ONLY on actual outer rock walls
+    ctx.fillStyle = 'rgba(6, 38, 48, 0.30)';
+    if (leftEdge) ctx.fillRect(x, y, 2, TILE_SIZE);
+    if (rightEdge) ctx.fillRect(x + TILE_SIZE - 2, y, 2, TILE_SIZE);
   }
 
-  // Smooth continuous sinusoidal surface crest & glowing foam highlight
+  // Multi-layered animated surface crest & sparkling foam highlight
   if (isSurface) {
     if (isThumb) {
-      ctx.fillStyle = 'rgba(224, 255, 252, 0.82)';
-      ctx.fillRect(x, y, TILE_SIZE + 0.5, 3);
+      ctx.fillStyle = 'rgba(224, 255, 252, 0.85)';
+      ctx.fillRect(x, y, TILE_SIZE, 3);
       return;
     }
-    const w0 = Math.sin(time * 3.2 + c * 1.15) * 2.4;
-    const w1 = Math.sin(time * 3.2 + (c + 0.5) * 1.15) * 2.4;
-    const w2 = Math.sin(time * 3.2 + (c + 1) * 1.15) * 2.4;
-    ctx.fillStyle = 'rgba(224, 255, 252, 0.86)';
+    const w0 = Math.sin(time * 2.8 + c * 0.95) * 2.2;
+    const w1 = Math.sin(time * 2.8 + (c + 0.5) * 0.95) * 2.2;
+    const w2 = Math.sin(time * 2.8 + (c + 1) * 0.95) * 2.2;
+    // Soft translucent under-wave
+    ctx.fillStyle = 'rgba(153, 246, 228, 0.42)';
     ctx.beginPath();
-    ctx.moveTo(x, y + 2 + w0);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 2 + w1, x + TILE_SIZE + 0.5, y + 2 + w2);
-    ctx.lineTo(x + TILE_SIZE + 0.5, y + 5.2 + w2);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 5.2 + w1, x, y + 5.2 + w0);
+    ctx.moveTo(x, y + 4 + w0 * 0.8);
+    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 4 + w1 * 0.8, x + TILE_SIZE, y + 4 + w2 * 0.8);
+    ctx.lineTo(x + TILE_SIZE, y + 9 + w2 * 0.6);
+    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 9 + w1 * 0.6, x, y + 9 + w0 * 0.6);
     ctx.closePath();
     ctx.fill();
+    // Bright crisp surface crest
+    ctx.fillStyle = 'rgba(240, 255, 254, 0.92)';
+    ctx.beginPath();
+    ctx.moveTo(x, y + 1.5 + w0);
+    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 1.5 + w1, x + TILE_SIZE, y + 1.5 + w2);
+    ctx.lineTo(x + TILE_SIZE, y + 4.2 + w2);
+    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 4.2 + w1, x, y + 4.2 + w0);
+    ctx.closePath();
+    ctx.fill();
+    // Tiny sparkling sun glint along crest
+    if (Math.sin(time * 3.5 + c * 2.1) > 0.45) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.beginPath();
+      ctx.arc(x + TILE_SIZE * 0.5, y + 2.8 + w1, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -694,41 +734,52 @@ function drawGlacialIce(
 ): void {
   const x = c * TILE_SIZE;
   const y = r * TILE_SIZE;
-  const topOpen = !isWaterCell(level, c, r - 1);
+  const tileAbove = getTileAt(level, c, r - 1);
+  const topOpen =
+    !isWaterCell(level, c, r - 1) &&
+    tileAbove !== 'UNIVERSAL_SOLID' &&
+    tileAbove !== 'CRUMBLE_BLOCK';
   const botOpen = !isWaterCell(level, c, r + 1);
   const leftOpen = !isWaterCell(level, c - 1, r);
   const rightOpen = !isWaterCell(level, c + 1, r);
 
-  // Seamless translucent glacial slab (no boxy tile borders!)
-  ctx.fillStyle = topOpen ? '#67E8F9' : '#22A6B8';
-  ctx.fillRect(x, y, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
+  // Seamless unified glacial slab (ZERO overlapping seams or checkerboard stripes!)
+  const grad = ctx.createLinearGradient(x, y, x, y + TILE_SIZE);
+  if (topOpen) {
+    grad.addColorStop(0, '#7CEAF7');
+    grad.addColorStop(1, '#2FB3C8');
+  } else {
+    grad.addColorStop(0, '#27A8BE');
+    grad.addColorStop(1, '#146C85');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
   if (!isThumb) {
-    // Deep sapphire crystal core on interior cells
-    ctx.fillStyle = 'rgba(14, 116, 144, 0.34)';
-    ctx.fillRect(x, y + (topOpen ? 4 : 0), TILE_SIZE + 0.5, TILE_SIZE - (topOpen ? 4 : 0));
-
-    // Sparse diagonal crystalline reflection facets spanning nicely across pool
-    if ((c + r) % 2 === 0) {
-      ctx.fillStyle = 'rgba(236, 254, 255, 0.24)';
+    // Subtle organic hairline frost glint (never tiled boxy diagonals)
+    if ((c * 5 + r * 7) % 4 === 0) {
+      ctx.strokeStyle = 'rgba(236, 254, 255, 0.28)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(x + 4, y + TILE_SIZE);
-      ctx.lineTo(x + 18, y);
-      ctx.lineTo(x + 25, y);
-      ctx.lineTo(x + 11, y + TILE_SIZE);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(x + 6, y + 12);
+      ctx.lineTo(x + 15, y + 7);
+      ctx.lineTo(x + 22, y + 14);
+      ctx.stroke();
     }
   }
 
-  // Crisp frost crust only on exposed edges
-  ctx.fillStyle = '#ECFEFF';
-  if (topOpen) ctx.fillRect(x, y, TILE_SIZE + 0.5, 4);
-  ctx.fillStyle = 'rgba(207, 250, 254, 0.55)';
-  if (leftOpen) ctx.fillRect(x, y, 2.5, TILE_SIZE);
-  ctx.fillStyle = 'rgba(8, 51, 68, 0.42)';
-  if (rightOpen) ctx.fillRect(x + TILE_SIZE - 2.5, y, 2.5, TILE_SIZE);
-  if (botOpen) ctx.fillRect(x, y + TILE_SIZE - 2.5, TILE_SIZE, 2.5);
+  // Crisp glossy snow/frost crust ONLY on exposed air edges
+  if (topOpen) {
+    ctx.fillStyle = '#F0FDFF';
+    ctx.fillRect(x, y, TILE_SIZE, 3.5);
+    ctx.fillStyle = 'rgba(186, 244, 255, 0.55)';
+    ctx.fillRect(x, y + 3.5, TILE_SIZE, 2);
+  }
+  ctx.fillStyle = 'rgba(207, 250, 254, 0.48)';
+  if (leftOpen) ctx.fillRect(x, y, 2, TILE_SIZE);
+  ctx.fillStyle = 'rgba(8, 51, 68, 0.36)';
+  if (rightOpen) ctx.fillRect(x + TILE_SIZE - 2, y, 2, TILE_SIZE);
+  if (botOpen) ctx.fillRect(x, y + TILE_SIZE - 2, TILE_SIZE, 2);
 }
 
 function drawThermalUpdraft(
@@ -871,19 +922,46 @@ function drawDashOrb(
     return;
   }
 
-  // Emerald halo
+  // Distinct circular Dash Refill Orb (clearly NOT a collectible shard!)
   if (!isThumb) {
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.25)';
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.22)';
     ctx.beginPath();
-    ctx.arc(0, 0, 14 + Math.sin(time * 5) * 1.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, 14 + Math.sin(time * 4.8) * 1.4, 0, Math.PI * 2);
     ctx.fill();
+
+    // Orbiting outer recharge ring
+    ctx.save();
+    ctx.rotate(time * 2.4);
+    ctx.strokeStyle = 'rgba(110, 231, 183, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 1.35);
+    ctx.stroke();
+    ctx.restore();
   }
 
-  ctx.rotate(isThumb ? Math.PI / 4 : Math.PI / 4 + Math.sin(time * 2.5) * 0.15);
-  ctx.fillStyle = '#34D399';
-  ctx.fillRect(-6.5, -6.5, 13, 13);
-  ctx.fillStyle = '#ECFDF5';
-  ctx.fillRect(-3.2, -3.2, 6.4, 6.4);
+  // Smooth circular emerald core
+  ctx.fillStyle = '#10B981';
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#A7F3D0';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Crisp inner white double-dash chevron (») so players immediately read it as Dash Refill
+  ctx.strokeStyle = '#ECFDF5';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-3.2, -2.8);
+  ctx.lineTo(-0.4, 0);
+  ctx.lineTo(-3.2, 2.8);
+  ctx.moveTo(0.8, -2.8);
+  ctx.lineTo(3.6, 0);
+  ctx.lineTo(0.8, 2.8);
+  ctx.stroke();
   ctx.restore();
 }
 

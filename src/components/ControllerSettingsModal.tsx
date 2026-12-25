@@ -113,19 +113,19 @@ export function ControllerSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#05070F]/80 p-4 backdrop-blur-md"
+      className="solstice-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Controller Settings"
     >
       <div
-        className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-b from-[#131932]/95 via-[#0E1226]/98 to-[#090C1A]/98 p-6 text-[#FFF3D6] shadow-[0_28px_90px_rgba(0,0,0,0.75)]"
+        className="solstice-modal-card relative w-full max-w-lg overflow-hidden p-6 text-[#FFF3D6] sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="pointer-events-none absolute -top-24 -right-24 h-48 w-48 rounded-full bg-[#38F2E6]/12 blur-3xl" />
 
-        <div className="flex items-start justify-between border-b border-white/10 pb-4">
+        <div className="solstice-modal-divider flex items-start justify-between pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#38F2E6]/30 bg-[#38F2E6]/12 text-[#38F2E6]">
               <Gamepad2 className="h-5 w-5" />

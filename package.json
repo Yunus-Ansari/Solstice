@@ -1,7 +1,10 @@
 {
   "name": "solstice",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "SOLSTICE — Dual-Reality Precision Platformer",
+  "author": "Yunus Ansari",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,21 +13,50 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "desktop:start": "electron electron/main.cjs",
-    "desktop:dev": "node -e \"process.env.SOLSTICE_DEV='1'; require('child_process').spawn('electron', ['electron/main.cjs'], {stdio:'inherit', shell:true})\""
+    "desktop:dev": "node -e \"process.env.SOLSTICE_DEV='1'; require('child_process').spawn('electron', ['electron/main.cjs'], {stdio:'inherit', shell:true})\"",
+    "desktop:build": "npm run build && electron-builder --win",
+    "android:sync": "npm run build && npx cap sync android"
+  },
+  "build": {
+    "appId": "com.solstice.game",
+    "productName": "SOLSTICE",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vercel/node": "^44.0.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@capacitor/core": "^9.2.1",
     "lucide-react": "^1.96.0",
     "mongodb": "^7.10.1",
     "react": "^19.3.1",

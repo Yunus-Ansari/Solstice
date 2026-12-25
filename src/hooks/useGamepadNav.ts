@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { GAMEPAD_DEADZONE } from '../engine/constants';
+import { DEFAULT_GAMEPAD_MAPPING, type GamepadMapping } from '../storage/gamepadConfig';
 
 interface UseGamepadNavOptions {
   enabled: boolean;
+  mapping?: GamepadMapping;
   onBack?: () => void;
   onStart?: () => void;
 }
@@ -78,11 +80,18 @@ function pickNextInDirection(
  * Enables smooth D-Pad / Left Stick navigation, A/Cross confirm, B/Circle back,
  * and Start/Options toggle across all Solstice menus and modals.
  */
-export function useGamepadNav({ enabled, onBack, onStart }: UseGamepadNavOptions): void {
+export function useGamepadNav({
+  enabled,
+  mapping = DEFAULT_GAMEPAD_MAPPING,
+  onBack,
+  onStart,
+}: UseGamepadNavOptions): void {
   const onBackRef = useRef(onBack);
   const onStartRef = useRef(onStart);
+  const mappingRef = useRef(mapping);
   onBackRef.current = onBack;
   onStartRef.current = onStart;
+  mappingRef.current = mapping;
 
   useEffect(() => {
     if (!enabled) {
@@ -93,9 +102,11 @@ export function useGamepadNav({ enabled, onBack, onStart }: UseGamepadNavOptions
     let rafId = 0;
     let lastDir = '';
     let repeatTimer = 0;
-    let confirmWasHeld = false;
-    let backWasHeld = false;
-    let startWasHeld = false;
+    // CRITICAL: Seed as held so pressing Start/A/B to open a menu NEVER instantly triggers/closes inside it!
+    let confirmWasHeld = true;
+    let backWasHeld = true;
+    let startWasHeld = true;
+    const guardUntil = performance.now() + 240;
     let currentEl: HTMLElement | null = null;
     let lastTime = performance.now();
 
@@ -157,11 +168,15 @@ export function useGamepadNav({ enabled, onBack, onStart }: UseGamepadNavOptions
           repeatTimer = 0;
         }
 
-        const confirmHeld = Boolean(pad.buttons[0]?.pressed); // A / Cross
-        const backHeld = Boolean(pad.buttons[1]?.pressed); // B / Circle
-        const startHeld = Boolean(pad.buttons[9]?.pressed); // Start / Options
+        const m = mappingRef.current;
+        const btnDown = (idx: number) =>
+          Boolean(pad.buttons[idx]?.pressed) || (pad.buttons[idx]?.value ?? 0) > 0.35;
+        const confirmHeld = m.jump.some(btnDown);
+        const backHeld = btnDown(1); // B / Circle
+        const startHeld = m.pause.some(btnDown);
 
-        if (confirmHeld && !confirmWasHeld) {
+        const canTrigger = now >= guardUntil;
+        if (canTrigger && confirmHeld && !confirmWasHeld) {
           if (!currentEl || !scope.contains(currentEl)) {
             setFocused(elements[0] ?? null);
           } else if (currentEl.tagName === 'INPUT') {
@@ -171,11 +186,11 @@ export function useGamepadNav({ enabled, onBack, onStart }: UseGamepadNavOptions
           }
         }
 
-        if (backHeld && !backWasHeld) {
+        if (canTrigger && backHeld && !backWasHeld) {
           onBackRef.current?.();
         }
 
-        if (startHeld && !startWasHeld) {
+        if (canTrigger && startHeld && !startWasHeld) {
           onStartRef.current?.();
         }
 

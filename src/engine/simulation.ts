@@ -93,6 +93,7 @@ export class GameSimulation {
   public enemies: EnemyState[] = [];
   public projectiles: EnemyProjectile[] = [];
   public camera: CameraState = { x: 0, y: 0, lookX: 0 };
+  public camera2: CameraState = { x: 0, y: 0, lookX: 0 };
   public activeCheckpointKey: string | null = null;
   public afterimages: Afterimage[] = [];
   private afterimageTimer = 0;
@@ -134,6 +135,14 @@ export class GameSimulation {
   public volume = 0.85;
   public activeTrackId = 'dawn-sanctum';
   public activeStyleId = 'classic';
+  public activePetId = 'firefly';
+  public p2StyleId = 'sable';
+  public twoPlayerMode: 'off' | 'coop' | 'versus' = 'off';
+  public player2: PlayerState | null = null;
+  public winner: 1 | 2 | null = null;
+  public bossFireTimer = 2.2;
+  public bossX = 480;
+  public bossY = 120;
   public unlockedTracks: string[] = ['dawn-sanctum'];
   public fps = 60;
   public gamepadConnected = false;
@@ -292,6 +301,15 @@ export class GameSimulation {
 
     this.particles.clear();
     this.shockwave.active = false;
+    this.winner = null;
+    if (this.twoPlayerMode !== 'off') {
+      this.player2 = createPlayerAt(this.spawnCol, this.spawnRow);
+      this.player2.x += 12;
+      this.player.x = Math.max(4, this.player.x - 10);
+      snapCameraToPlayer(this.camera2, this.level, this.player2);
+    } else {
+      this.player2 = null;
+    }
     this.timerMs = 0;
     this.timerRunning = false;
     this.hasMovedThisLevel = false;
@@ -349,6 +367,11 @@ export class GameSimulation {
   public respawnAtSpawn(): void {
     this.realityRef.value = this.level.startingReality;
     this.player = createPlayerAt(this.spawnCol, this.spawnRow);
+    if (this.twoPlayerMode !== 'off') {
+      this.player2 = createPlayerAt(this.spawnCol, this.spawnRow);
+      this.player2.x += 12;
+      this.player.x = Math.max(4, this.player.x - 10);
+    }
     this.shockwave.active = false;
     this.afterimages = [];
     // Restore all crumbling blocks & dash orbs on respawn
@@ -420,7 +443,7 @@ export class GameSimulation {
     return null;
   }
 
-  public step(input: InputState, dt: number): void {
+  public step(input: InputState, dt: number, input2?: InputState): void {
     // Skip simulation work completely while hidden behind Title/Select/Editor screens!
     if (this.mode === 'title' || this.mode === 'select' || this.mode === 'editor') {
       return;
@@ -476,7 +499,130 @@ export class GameSimulation {
 
     this.particles.update(dt, this.realityRef.value, this.time);
     this.updateAmbientPortals(dt);
-    updateCamera(this.camera, this.level, this.player, dt);
+    // Camera behavior matched to 2P mode:
+    // - Versus: independent cameras for Top/Bottom Split-Screen!
+    // - Co-Op: shared midpoint camera + smooth Partner Warp if trailing player falls too far behind!
+    if (this.twoPlayerMode === 'versus' && this.player2) {
+      updateCamera(this.camera, this.level, this.player, dt);
+      updateCamera(this.camera2, this.level, this.player2, dt);
+    } else if (this.twoPlayerMode === 'coop' && this.player2 && !this.player2.dead && !this.player.dead) {
+      const sepX = Math.abs(this.player.x - this.player2.x);
+      if (sepX > 680) {
+        const leader = this.player.x > this.player2.x ? this.player : this.player2;
+        const trailer = leader === this.player ? this.player2 : this.player;
+        trailer.x = leader.x - leader.facing * 26;
+        trailer.y = leader.y - 6;
+        trailer.vx = leader.vx * 0.5;
+        trailer.vy = 0;
+        this.particles.emitPhaseShiftBurst(trailer.x + trailer.w / 2, trailer.y + trailer.h / 2, this.realityRef.value);
+      }
+      const midPlayer = {
+        ...this.player,
+        x: (this.player.x + this.player2.x) * 0.5,
+        y: (this.player.y + this.player2.y) * 0.5,
+        facing: this.player.x >= this.player2.x ? this.player.facing : this.player2.facing,
+      };
+      updateCamera(this.camera, this.level, midPlayer, dt);
+    } else {
+      updateCamera(this.camera, this.level, this.player, dt);
+    }
+
+    // Step Player 2 in Local 2-Player Co-Op / Versus
+    if (this.twoPlayerMode !== 'off' && this.player2 && input2) {
+      const p2 = this.player2;
+      if (p2.dead) {
+        p2.deathTimer -= dt;
+        if (p2.deathTimer <= 0) {
+          const respawnX = this.activeCheckpointKey
+            ? Number(this.activeCheckpointKey.split(',')[0])
+            : this.spawnCol;
+          const respawnY = this.activeCheckpointKey
+            ? Number(this.activeCheckpointKey.split(',')[1])
+            : this.spawnRow;
+          this.player2 = createPlayerAt(respawnX, respawnY);
+          this.player2.x += 12;
+        }
+      } else {
+        const prevR2 = this.realityRef.value;
+        const ev2 = stepPlayerPhysics(
+          p2,
+          input2,
+          this.level,
+          this.realityRef,
+          this.shards,
+          dt,
+          { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs }
+        );
+        updateScarf(p2, dt);
+        if (ev2.jumped || ev2.wallJumped) this.soundHooks.onJump?.();
+        if (ev2.dashed) this.soundHooks.onDash?.();
+        if (ev2.bounced) this.soundHooks.onBounce?.();
+        if (ev2.shifted) {
+          const p2cx = p2.x + p2.w / 2;
+          const p2cy = p2.y + p2.h / 2;
+          this.shockwave = {
+            active: true,
+            originX: p2cx - this.camera.x,
+            originY: p2cy - this.camera.y,
+            fromReality: prevR2,
+            toReality: this.realityRef.value,
+            elapsed: 0,
+            duration: PHASE_SHOCKWAVE_DURATION,
+          };
+          this.soundHooks.onShift?.(this.realityRef.value);
+          this.soundHooks.onSetReality?.(this.realityRef.value);
+        }
+        for (const key of ev2.crumbledKeys) {
+          const cb = this.crumbleMap.get(key);
+          if (cb && cb.state === 'solid') {
+            cb.state = 'shaking';
+            cb.timer = CRUMBLE_DELAY;
+          }
+        }
+        if (ev2.died) {
+          p2.dead = true;
+          p2.deathTimer = DEATH_DURATION;
+          this.particles.emitDeathShatter(p2.x + p2.w / 2, p2.y + p2.h / 2, this.realityRef.value);
+          this.soundHooks.onDeath?.(ev2.deathCause ?? 'spike');
+        } else if (ev2.reachedPortal) {
+          this.winner = 2;
+          this.mode = 'complete';
+          this.soundHooks.onComplete?.();
+          this.emitSnapshot();
+          return;
+        }
+      }
+    }
+
+    // Eclipse Sovereign interactive boss attacks in Level 16!
+    if (this.level.id === 'level-16' && !this.player.dead) {
+      this.bossX = Math.max(180, Math.min(this.level.cols * 32 - 180, this.player.x + 170 + Math.sin(this.time * 0.7) * 90));
+      this.bossY = 112 + Math.sin(this.time * 1.45) * 26;
+      this.bossFireTimer -= dt;
+      if (this.bossFireTimer <= 0) {
+        this.bossFireTimer = 2.4;
+        const pcx = this.player.x + this.player.w / 2;
+        const pcy = this.player.y + this.player.h / 2;
+        const dx = pcx - this.bossX;
+        const dy = pcy - this.bossY;
+        const dist = Math.hypot(dx, dy) || 1;
+        const speed = 220;
+        if (dist < 620) {
+          this.projectiles.push({
+            x: this.bossX,
+            y: this.bossY,
+            vx: (dx / dist) * speed,
+            vy: (dy / dist) * speed,
+            radius: 7,
+            kind: this.realityRef.value,
+            life: 0,
+            maxLife: 3.0,
+          });
+          this.soundHooks.onTurretFire?.();
+          this.addShake(2.2, -dx / dist, -dy / dist);
+        }
+      }
+    }
 
     // Update crumbling block timers
     for (const cb of this.crumbleMap.values()) {
@@ -775,6 +921,7 @@ export class GameSimulation {
     }
 
     if (events.reachedPortal) {
+      this.winner = 1;
       this.timerRunning = false;
       this.soundHooks.onComplete?.();
       const shardsCollected = this.shards.filter((s) => s.collected).length;

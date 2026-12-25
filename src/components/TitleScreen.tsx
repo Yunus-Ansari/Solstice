@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, User, Volume2, VolumeX } from 'lucide-react';
+import { Award, Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, Trophy, User, Users, Volume2, VolumeX } from 'lucide-react';
 import {
   formatActionLabel,
   getGamepadFamilyLabel,
@@ -22,15 +22,17 @@ interface TitleScreenProps {
   gamepadConnected?: boolean;
   gamepadFamily?: GamepadFamily;
   gamepadConfig?: GamepadConfig;
-  canInstallApp?: boolean;
-  onInstallApp?: () => void;
+  onOpenDownload?: () => void;
   onOpenSettings?: () => void;
   onPlay: () => void;
+  onPlay2P?: (mode: 'coop' | 'versus') => void;
   onPlayRandom: () => void;
   onOpenLevels: () => void;
   onOpenEditor: () => void;
   onOpenSoundscapes: () => void;
   onOpenStyles: () => void;
+  onOpenLeaderboard?: () => void;
+  onOpenAchievements?: () => void;
   onOpenAccount: () => void;
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
@@ -50,15 +52,17 @@ export function TitleScreen({
   gamepadConnected,
   gamepadFamily = 'generic',
   gamepadConfig,
-  canInstallApp,
-  onInstallApp,
+  onOpenDownload,
   onOpenSettings,
   onPlay,
+  onPlay2P,
   onPlayRandom,
   onOpenLevels,
   onOpenEditor,
   onOpenSoundscapes,
   onOpenStyles,
+  onOpenLeaderboard,
+  onOpenAchievements,
   onOpenAccount,
   onToggleFullscreen,
   onToggleMute,
@@ -198,14 +202,14 @@ export function TitleScreen({
           {username ? username : 'Sign In'}
         </button>
 
-        {canInstallApp && onInstallApp && (
+        {onOpenDownload && (
           <button
-            onClick={onInstallApp}
-            aria-label="Install Solstice app"
+            onClick={onOpenDownload}
+            aria-label="Download Solstice app"
             className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/55 px-3 py-2 text-[11px] font-mono-tech text-[#FFD166] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/80 hover:bg-[#191533]/80"
           >
             <Download className="h-3.5 w-3.5" />
-            Install App
+            Get App
           </button>
         )}
 
@@ -232,8 +236,30 @@ export function TitleScreen({
         )}
       </div>
 
-      {/* Styles, Audio & Soundscapes top-right */}
+      {/* Styles, Leaderboard, Audio & Soundscapes top-right */}
       <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+        {onOpenLeaderboard && (
+          <button
+            onClick={onOpenLeaderboard}
+            aria-label="Open global leaderboard"
+            title="Global Leaderboard"
+            className="flex items-center gap-1.5 rounded-full border border-[#FFD166]/35 bg-[#0B0E1D]/48 px-3 py-2 text-[11px] font-mono-tech text-[#FFD166] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/80"
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            Ranks
+          </button>
+        )}
+
+        {onOpenAchievements && (
+          <button
+            onClick={onOpenAchievements}
+            aria-label="Open achievements"
+            title="Feats & Achievements"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#38F2E6]/35 bg-[#0B0E1D]/48 text-[#38F2E6] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6]/80"
+          >
+            <Award className="h-4 w-4" />
+          </button>
+        )}
         <button
           onClick={onOpenStyles}
           aria-label="Open traveler styles"
@@ -303,6 +329,27 @@ export function TitleScreen({
             <Play className="h-4 w-4 fill-current" />
             Play
           </button>
+
+          {onPlay2P && (
+            <>
+              <button
+                onClick={() => onPlay2P('coop')}
+                title="Local 2-Player Co-Op (Shared Reality!)"
+                className="flex items-center gap-2 rounded-full border border-[#38F2E6]/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6] hover:bg-[#102535]/80 active:scale-95"
+              >
+                <Users className="h-4 w-4 text-[#38F2E6]" />
+                2P Co-Op
+              </button>
+              <button
+                onClick={() => onPlay2P('versus')}
+                title="Local 2-Player Race to the Exit Portal"
+                className="flex items-center gap-2 rounded-full border border-rose-300/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-rose-100 backdrop-blur-md transition hover:scale-105 hover:border-rose-300 hover:bg-rose-950/50 active:scale-95"
+              >
+                <Users className="h-4 w-4 text-rose-300" />
+                2P Versus
+              </button>
+            </>
+          )}
 
           <button
             onClick={onPlayRandom}
