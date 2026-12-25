@@ -834,16 +834,71 @@ export default function App() {
       <div
         className={`absolute inset-0 flex bg-[#070914] transition-opacity ${
           isPortraitMobile && (mode === 'playing' || mode === 'testplay' || mode === 'paused' || mode === 'complete')
-            ? 'items-start justify-center pt-[max(2.25rem,env(safe-area-inset-top))]'
+            ? 'items-start justify-center pt-0'
             : 'items-center justify-center'
         } ${
           inCanvasMode ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
-        <div className="relative aspect-[16/9] max-h-[100dvh] w-full max-w-[calc(100dvh*16/9)] shadow-[0_0_80px_rgba(0,0,0,0.85)]">
-          <canvas ref={canvasRef} className="block h-full w-full" />
+        <div
+          className={
+            isPortraitMobile && inCanvasMode
+              ? 'relative flex h-[44dvh] w-screen flex-col justify-end overflow-hidden bg-gradient-to-b from-[#090C1A] via-[#0D1226] to-[#13182B]'
+              : isTouchDevice && !isPortraitMobile
+              ? 'relative h-[100dvh] w-screen overflow-hidden'
+              : 'relative aspect-[16/9] max-h-[100dvh] w-full max-w-[calc(100dvh*16/9)] shadow-[0_0_80px_rgba(0,0,0,0.85)]'
+          }
+        >
+          {/* Sleek top bezel status header filling the upper portrait band cleanly (zero brown gap!) */}
+          {snap && isPortraitMobile && inCanvasMode && (
+            <div className="flex flex-1 flex-col justify-end gap-1.5 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      snap.reality === 'solar'
+                        ? 'bg-[#FFD166] shadow-[0_0_10px_#FFD166]'
+                        : 'bg-[#38F2E6] shadow-[0_0_10px_#38F2E6]'
+                    }`}
+                  />
+                  <span className="font-display text-xs font-bold uppercase tracking-[0.18em] text-[#FFF7DF]">
+                    SOLSTICE
+                  </span>
+                  <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 font-mono-tech text-[9px] uppercase text-[#FFF3D6]/75">
+                    {snap.reality}
+                  </span>
+                </div>
+                <span className="font-mono-tech text-[10px] text-[#38F2E6]">
+                  {snap.levelIndex + 1} / {CAMPAIGN_LEVELS.length}
+                </span>
+              </div>
+              {snap.isScrolling && (
+                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#FFD166] to-[#38F2E6] transition-all duration-100"
+                    style={{ width: `${Math.round(snap.progressPct)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
-          {snap && (mode === 'playing' || mode === 'testplay') && (
+          <canvas
+            ref={canvasRef}
+            className={
+              isPortraitMobile && inCanvasMode
+                ? 'block aspect-[16/9] w-full h-auto border-y border-white/10'
+                : isTouchDevice && !isPortraitMobile
+                ? 'block h-full w-full object-cover'
+                : 'block h-full w-full'
+            }
+          />
+
+          {snap && (mode === 'paused' || mode === 'complete') && isPortraitMobile && (
+            <div className="pointer-events-none absolute inset-0 bg-[#070914]/45" />
+          )}
+
+          {snap && (mode === 'playing' || mode === 'testplay') && !isPortraitMobile && (
             <GameHUD
               snap={snap}
               isFullscreen={isFullscreen}
@@ -860,7 +915,7 @@ export default function App() {
             />
           )}
 
-          {snap && mode === 'paused' && (
+          {snap && mode === 'paused' && !isPortraitMobile && (
             <PauseOverlay
               levelName={snap.levelName}
               muted={muted}
@@ -879,7 +934,7 @@ export default function App() {
             />
           )}
 
-          {snap && mode === 'complete' && (
+          {snap && mode === 'complete' && !isPortraitMobile && (
             <LevelComplete
               snap={snap}
               onNextLevel={handleNextLevel}
@@ -891,6 +946,124 @@ export default function App() {
           )}
         </div>
       </div>
+
+      {/* Nintendo DS / 3DS-style Bottom Deck Pause Menu (portrait mobile only — desktop & landscape untouched!) */}
+      {snap && mode === 'paused' && isPortraitMobile && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 flex h-[56dvh] flex-col justify-between border-t border-white/12 bg-gradient-to-b from-[#13182B] via-[#0E1222] to-[#080B16] p-5 shadow-[0_-18px_48px_rgba(0,0,0,0.65)]"
+          style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+            <span className="font-display text-sm font-bold uppercase tracking-[0.14em] text-[#FFF7DF]">
+              Paused · {snap.levelName}
+            </span>
+            <span className="font-mono-tech text-[10px] uppercase text-[#38F2E6]">Pocket</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 my-auto">
+            <button
+              onClick={handleResume}
+              className="col-span-2 rounded-xl bg-gradient-to-r from-[#FFD166] to-[#E6A94B] py-3 text-sm font-bold uppercase tracking-wider text-[#1D1214]"
+            >
+              Resume
+            </button>
+            <button
+              onClick={handleRestart}
+              className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
+            >
+              Restart
+            </button>
+            <button
+              onClick={handleOpenLevels}
+              className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
+            >
+              Levels
+            </button>
+            <button
+              onClick={() => setShowSoundscapes(true)}
+              className="rounded-xl border border-[#C4B5FD]/35 bg-[#C4B5FD]/10 py-2.5 text-xs font-semibold text-[#DDD6FE]"
+            >
+              Audio
+            </button>
+            <button
+              onClick={() => setShowStyles(true)}
+              className="rounded-xl border border-[#FFD166]/35 bg-[#FFD166]/10 py-2.5 text-xs font-semibold text-[#FFE8A3]"
+            >
+              Styles
+            </button>
+            <button
+              onClick={toggleMute}
+              className="rounded-xl border border-white/12 bg-white/5 py-2.5 text-xs font-medium text-[#FFF3D6]/85"
+            >
+              {muted ? 'Unmute' : 'Mute'}
+            </button>
+            <button
+              onClick={handleMainMenu}
+              className="rounded-xl border border-white/12 bg-white/5 py-2.5 text-xs font-medium text-[#FFF3D6]/85"
+            >
+              Main Menu
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Nintendo DS / 3DS-style Bottom Deck Level Complete (portrait mobile only — desktop & landscape untouched!) */}
+      {snap && mode === 'complete' && isPortraitMobile && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 flex h-[56dvh] flex-col justify-between border-t border-white/12 bg-gradient-to-b from-[#13182B] via-[#0E1222] to-[#080B16] p-5 shadow-[0_-18px_48px_rgba(0,0,0,0.65)]"
+          style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+        >
+          <div className="text-center">
+            <div className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.22em] text-[#38F2E6]">
+              Reality Harmonized
+            </div>
+            <h2 className="mt-1 font-display text-xl font-bold tracking-[0.12em] text-[#FFF7DF]">
+              {snap.levelName}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl border border-white/10 bg-[#070A16] py-2.5">
+              <div className="font-mono-tech text-sm font-bold text-[#FFD166]">
+                {(snap.timerMs / 1000).toFixed(2)}s
+              </div>
+              <div className="text-[9px] uppercase text-[#FFF3D6]/50">Time</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#070A16] py-2.5">
+              <div className="font-mono-tech text-sm font-bold text-rose-200">{snap.deaths}</div>
+              <div className="text-[9px] uppercase text-[#FFF3D6]/50">Deaths</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#070A16] py-2.5">
+              <div className="font-mono-tech text-sm font-bold text-[#38F2E6]">
+                {snap.shardsCollected}/{snap.totalShards}
+              </div>
+              <div className="text-[9px] uppercase text-[#FFF3D6]/50">Shards</div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <button
+              onClick={handleNextLevel}
+              className="w-full rounded-xl bg-gradient-to-r from-[#FFD166] to-[#E6A94B] py-3 text-xs font-extrabold uppercase tracking-[0.16em] text-[#1D1214]"
+            >
+              Next Level →
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={handleRestart}
+                className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
+              >
+                Replay
+              </button>
+              <button
+                onClick={handleOpenLevels}
+                className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
+              >
+                Levels
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {mode === 'title' && (
         <div className="relative z-20 h-full w-full">
@@ -961,6 +1134,21 @@ export default function App() {
             reality={snap.reality}
             dashAvailable={snap.dashAvailable}
             layout={isPortraitMobile ? 'handheld' : 'overlay'}
+            hudInfo={
+              isPortraitMobile
+                ? {
+                    levelLabel: `${snap.levelIndex + 1} · ${snap.levelName}`,
+                    timerMs: snap.timerMs,
+                    deaths: snap.deaths,
+                    shardsCollected: snap.shardsCollected,
+                    totalShards: snap.totalShards,
+                    muted,
+                    onToggleMute: toggleMute,
+                    onRestart: handleRestart,
+                    onPause: handlePause,
+                  }
+                : undefined
+            }
             onInput={(partial) => inputRef.current?.setTouchInput(partial)}
           />
         )}

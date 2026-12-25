@@ -29,6 +29,7 @@ export class SolsticeRenderer {
   private scale = 1;
   private mobileFocusX = INTERNAL_WIDTH / 2;
   private mobileFocusY = INTERNAL_HEIGHT / 2;
+  private mobileLookAheadX = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -115,7 +116,8 @@ export class SolsticeRenderer {
       (window.innerWidth < 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches));
     const isPortraitViewport =
       typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 768;
-    const zoom = isMobileViewport ? (isPortraitViewport ? 1.35 : 1.25) : 1;
+    // Portrait handheld uses crisp 1.55x sweet-spot zoom with smooth directional look-ahead; landscape keeps 1.25x!
+    const zoom = isMobileViewport ? (isPortraitViewport ? 1.55 : 1.25) : 1;
 
     // Compute mobile zoom state once so BOTH normal frames AND shockwave frames match 1:1 (zero zoom snap on shift!)
     let activeZoom = 1;
@@ -126,10 +128,17 @@ export class SolsticeRenderer {
       const py = sim.player.y + sim.player.h / 2 - sim.camera.y;
       const viewW = INTERNAL_WIDTH / zoom;
       const viewH = INTERNAL_HEIGHT / zoom;
-      const targetX = Math.max(viewW / 2, Math.min(INTERNAL_WIDTH - viewW / 2, px));
+      // Gentle smooth look-ahead: walking right shows more ahead on the right; walking left shows more on the left!
+      const desiredLook =
+        Math.abs(sim.player.vx) > 25 ? Math.sign(sim.player.vx) * 58 : sim.player.facing * 26;
+      this.mobileLookAheadX += (desiredLook - this.mobileLookAheadX) * 0.055;
+      const targetX = Math.max(
+        viewW / 2,
+        Math.min(INTERNAL_WIDTH - viewW / 2, px + this.mobileLookAheadX)
+      );
       const targetY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, py));
-      this.mobileFocusX += (targetX - this.mobileFocusX) * 0.12;
-      this.mobileFocusY += (targetY - this.mobileFocusY) * 0.14;
+      this.mobileFocusX += (targetX - this.mobileFocusX) * 0.1;
+      this.mobileFocusY += (targetY - this.mobileFocusY) * 0.12;
       clampedFocusX = Math.max(viewW / 2, Math.min(INTERNAL_WIDTH - viewW / 2, this.mobileFocusX));
       clampedFocusY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, this.mobileFocusY));
       activeZoom = zoom;
