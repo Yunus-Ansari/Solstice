@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Diamond,
   Grid3x3,
   Lock,
@@ -49,7 +47,7 @@ interface LevelSelectProps {
 }
 
 type ActiveView =
-  | { kind: 'carousel' }
+  | { kind: 'map' }
   | { kind: 'chapter'; id: string }
   | { kind: 'random' }
   | { kind: 'custom' };
@@ -258,164 +256,94 @@ function LevelCard({
 
 interface ChapterDef {
   id: string;
-  numeral: string;
+  roman: string;
   title: string;
+  realm: string;
   accent: string;
-  border: string;
-  gradient: string;
+  glow: string;
   startIndex: number;
   endIndex: number;
+  /** World map position in % (x, y) */
+  mapX: number;
+  mapY: number;
+  isPreview?: boolean;
 }
 
 const CAMPAIGN_CHAPTERS: ChapterDef[] = [
   {
     id: 'ch-1',
-    numeral: 'CHAPTER I',
+    roman: 'I',
     title: 'Dawn Ruins',
+    realm: 'Sunlit Temple · 01–04',
     accent: '#FFD166',
-    border: 'rgba(255, 209, 102, 0.34)',
-    gradient: 'from-[#2D1E19] via-[#15172B] to-[#0E1224]',
+    glow: 'rgba(255, 209, 102, 0.35)',
     startIndex: 0,
     endIndex: 4,
+    mapX: 12,
+    mapY: 62,
   },
   {
     id: 'ch-2',
-    numeral: 'CHAPTER II',
+    roman: 'II',
     title: 'Mirror Canyon',
+    realm: 'Shifted Oasis · 05–08',
     accent: '#38F2E6',
-    border: 'rgba(56, 242, 230, 0.32)',
-    gradient: 'from-[#102630] via-[#12182D] to-[#0D1222]',
+    glow: 'rgba(56, 242, 230, 0.35)',
     startIndex: 4,
     endIndex: 8,
+    mapX: 29,
+    mapY: 34,
   },
   {
     id: 'ch-3',
-    numeral: 'CHAPTER III',
+    roman: 'III',
     title: 'Shattered Aqueduct',
+    realm: 'Sky Locks · 09–12',
     accent: '#C4B5FD',
-    border: 'rgba(196, 181, 253, 0.32)',
-    gradient: 'from-[#21183A] via-[#14162E] to-[#0D1122]',
+    glow: 'rgba(196, 181, 253, 0.35)',
     startIndex: 8,
     endIndex: 12,
+    mapX: 47,
+    mapY: 60,
   },
   {
     id: 'ch-4',
-    numeral: 'CHAPTER IV',
+    roman: 'IV',
     title: 'Eclipse Crown',
+    realm: 'Sovereign Peak · 13–16',
     accent: '#FDA4AF',
-    border: 'rgba(253, 164, 175, 0.34)',
-    gradient: 'from-[#301626] via-[#18152C] to-[#0D1020]',
+    glow: 'rgba(253, 164, 175, 0.35)',
     startIndex: 12,
     endIndex: 16,
+    mapX: 65,
+    mapY: 30,
   },
   {
     id: 'ch-5',
-    numeral: 'CHAPTER V',
+    roman: 'V',
     title: 'Hollow Underworld',
-    accent: '#38F2E6',
-    border: 'rgba(56, 242, 230, 0.38)',
-    gradient: 'from-[#0B1D2E] via-[#10142A] to-[#1A1026]',
+    realm: 'Subterranean Cavern · 17',
+    accent: '#2DD4BF',
+    glow: 'rgba(45, 212, 191, 0.4)',
     startIndex: 16,
     endIndex: 17,
+    mapX: 82,
+    mapY: 58,
+    isPreview: true,
   },
 ];
 
-function BigChapterCard({
-  chapter,
-  previewLevel,
-  clearedCount,
-  totalCount,
-  badge,
-  onSelect,
-}: {
-  chapter: ChapterDef;
-  previewLevel?: LevelData;
-  clearedCount: number;
-  totalCount: number;
-  badge?: string;
-  onSelect: () => void;
-}) {
-  const thumbRef = useRef<HTMLCanvasElement | null>(null);
-  const pct = totalCount > 0 ? Math.round((clearedCount / totalCount) * 100) : 0;
-
+function ChapterPreviewThumb({ level }: { level?: LevelData }) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
-    if (thumbRef.current && previewLevel) {
-      renderLevelThumbnail(thumbRef.current, previewLevel);
+    if (ref.current && level) {
+      renderLevelThumbnail(ref.current, level);
     }
-  }, [previewLevel]);
-
+  }, [level]);
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`group relative flex h-[400px] w-[300px] shrink-0 snap-center flex-col overflow-hidden rounded-3xl border bg-gradient-to-b text-left transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_28px_64px_rgba(0,0,0,0.65)] sm:h-[450px] sm:w-[355px] ${chapter.gradient}`}
-      style={{
-        borderColor: chapter.border,
-        boxShadow: '0 18px 44px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.08)',
-      }}
-    >
-      {/* Full-bleed poster preview */}
-      <div className="relative flex-1 overflow-hidden bg-[#070914]">
-        {previewLevel && (
-          <canvas
-            ref={thumbRef}
-            width={400}
-            height={280}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0D1122] via-[#0D1122]/35 to-transparent" />
-
-        <div className="absolute top-4 left-4 flex items-center gap-2">
-          <span
-            className="rounded-full border px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-[0.22em] backdrop-blur-md"
-            style={{
-              borderColor: chapter.border,
-              color: chapter.accent,
-              backgroundColor: 'rgba(7, 10, 22, 0.72)',
-            }}
-          >
-            {chapter.numeral}
-          </span>
-          {badge && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/45 bg-[#070A16]/75 px-2.5 py-1 text-[9px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166] backdrop-blur-md">
-              <Sparkles className="h-2.5 w-2.5" />
-              {badge}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Minimal clean footer */}
-      <div className="relative flex flex-col gap-4 p-6 pt-3">
-        <div className="flex items-end justify-between gap-3">
-          <h2 className="font-display text-2xl font-bold tracking-[0.1em] text-[#FFF7DF]">
-            {chapter.title}
-          </h2>
-          <div
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-lg transition group-hover:scale-110"
-            style={{ backgroundColor: chapter.accent, color: '#0B0E1D' }}
-          >
-            <Play className="ml-0.5 h-5 w-5 fill-current" />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-mono-tech text-[#FFF3D6]/60">
-            <span>{badge ? '1 Playable · 3 Soon' : `${clearedCount}/${totalCount} Cleared`}</span>
-            <span style={{ color: chapter.accent }} className="font-bold">
-              {pct}%
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{ width: `${pct}%`, backgroundColor: chapter.accent }}
-            />
-          </div>
-        </div>
-      </div>
-    </button>
+    <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#070914]">
+      <canvas ref={ref} width={480} height={270} className="block h-full w-full" />
+    </div>
   );
 }
 
@@ -436,167 +364,225 @@ export function LevelSelect({
   const [theme, setTheme] = useState<GeneratorTheme>('mixed');
   const [worldSize, setWorldSize] = useState<'compact' | 'scrolling'>('scrolling');
   const [seed, setSeed] = useState('');
-  const [view, setView] = useState<ActiveView>({ kind: 'carousel' });
-  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState<ActiveView>({ kind: 'map' });
+  const [selectedMapId, setSelectedMapId] = useState<string>('ch-1');
 
   const activeChapter =
     view.kind === 'chapter'
       ? CAMPAIGN_CHAPTERS.find((c) => c.id === view.id) ?? null
       : null;
 
-  const scrollCarousel = (dir: -1 | 1) => {
-    carouselRef.current?.scrollBy({ left: dir * 380, behavior: 'smooth' });
-  };
+  const selectedChapter =
+    CAMPAIGN_CHAPTERS.find((c) => c.id === selectedMapId) ?? CAMPAIGN_CHAPTERS[0];
+  const selectedSlice = campaignLevels.slice(
+    selectedChapter.startIndex,
+    selectedChapter.endIndex
+  );
+  const selectedCleared = selectedSlice.filter((l) => records[l.id]?.completed).length;
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-gradient-to-b from-[#0A0E22] via-[#11152C] to-[#171124] text-[#FFF3D6]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[radial-gradient(ellipse_80%_70%_at_50%_18%,rgba(56,242,230,0.08),transparent_55%),radial-gradient(ellipse_60%_50%_at_18%_80%,rgba(255,209,102,0.08),transparent_55%),linear-gradient(180deg,#080B1A_0%,#0E1228_52%,#140F22_100%)] text-[#FFF3D6]">
+      {/* Subtle orbital celestial rings behind World Map */}
+      {view.kind === 'map' && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute top-1/2 left-1/2 h-[540px] w-[540px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.04]" />
+          <div className="absolute top-1/2 left-1/2 h-[820px] w-[820px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.03]" />
+          <div className="absolute top-1/2 left-1/2 h-[1120px] w-[1120px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.02]" />
+        </div>
+      )}
+
       {/* Minimal Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-7">
+      <div className="relative z-10 flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-7">
         <div className="flex items-center gap-3.5">
           <button
-            onClick={() => (view.kind === 'carousel' ? onBack() : setView({ kind: 'carousel' }))}
+            onClick={() => (view.kind === 'map' ? onBack() : setView({ kind: 'map' }))}
             className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#FFF3D6]/90 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {view.kind === 'carousel' ? 'Menu' : 'Chapters'}
+            {view.kind === 'map' ? 'Menu' : 'World Map'}
           </button>
-          <h1 className="font-display text-xl font-bold tracking-[0.18em] text-[#FFF7DF] sm:text-2xl">
+          <h1 className="font-display text-xl font-bold tracking-[0.2em] text-[#FFF7DF] sm:text-2xl">
             {view.kind === 'chapter' && activeChapter
               ? activeChapter.title
               : view.kind === 'random'
               ? 'Random Sanctums'
               : view.kind === 'custom'
-              ? 'Custom Creations'
-              : 'Chapters'}
+              ? 'Custom Levels'
+              : 'World Map'}
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onOpenSoundscapes}
-            className="flex items-center gap-1.5 rounded-full border border-[#C4B5FD]/35 bg-[#C4B5FD]/10 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#DDD6FE] transition hover:bg-[#C4B5FD]/20"
-          >
-            <Music className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {unlockedTracks.length}/{SOUNDSCAPE_TRACKS.length}
-            </span>
-          </button>
-          {view.kind === 'carousel' && (
-            <div className="hidden items-center gap-1.5 sm:flex">
-              <button
-                type="button"
-                onClick={() => scrollCarousel(-1)}
-                aria-label="Scroll left"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scrollCarousel(1)}
-                aria-label="Scroll right"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div>
+        <button
+          onClick={onOpenSoundscapes}
+          className="flex items-center gap-1.5 rounded-full border border-[#C4B5FD]/35 bg-[#C4B5FD]/10 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-[#DDD6FE] transition hover:bg-[#C4B5FD]/20"
+        >
+          <Music className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">
+            {unlockedTracks.length}/{SOUNDSCAPE_TRACKS.length}
+          </span>
+        </button>
       </div>
 
-      {/* Full-viewport Content */}
-      {view.kind === 'carousel' && (
-        <div className="flex flex-1 items-center overflow-hidden px-5 sm:px-8">
-          <div
-            ref={carouselRef}
-            className="solstice-scroll flex w-full items-center gap-6 overflow-x-auto snap-x snap-mandatory py-6"
-          >
-            {CAMPAIGN_CHAPTERS.map((chapter) => {
-              const slice = campaignLevels.slice(chapter.startIndex, chapter.endIndex);
-              const clearedCount = slice.filter((l) => records[l.id]?.completed).length;
-              return (
-                <BigChapterCard
-                  key={chapter.id}
-                  chapter={chapter}
-                  previewLevel={slice[0]}
-                  clearedCount={clearedCount}
-                  totalCount={chapter.id === 'ch-5' ? 4 : slice.length}
-                  badge={chapter.id === 'ch-5' ? 'Preview' : undefined}
-                  onSelect={() => setView({ kind: 'chapter', id: chapter.id })}
+      {/* VIEW 1: TRUE GAME WORLD MAP (Star-Chart Constellation Path — zero Netflix cards!) */}
+      {view.kind === 'map' && (
+        <div className="relative z-10 flex flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 py-6 sm:px-8 lg:flex-row lg:items-center lg:gap-8">
+          {/* Constellation Star-Chart */}
+          <div className="relative flex min-h-[260px] flex-1 flex-col justify-center">
+            <div className="relative mx-auto h-[260px] w-full max-w-[780px] sm:h-[340px]">
+              {/* Winding Constellation SVG Path */}
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient id="solstice-path-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#FFD166" stopOpacity="0.85" />
+                    <stop offset="35%" stopColor="#38F2E6" stopOpacity="0.75" />
+                    <stop offset="68%" stopColor="#C4B5FD" stopOpacity="0.75" />
+                    <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0.6" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M 12 62 C 20 62, 22 34, 29 34 C 37 34, 40 60, 47 60 C 55 60, 58 30, 65 30 C 73 30, 75 58, 82 58 L 93 40"
+                  fill="none"
+                  stroke="url(#solstice-path-grad)"
+                  strokeWidth="0.6"
+                  strokeDasharray="1.8 1.5"
                 />
-              );
-            })}
+              </svg>
 
-            {/* Random Sanctums Big Card */}
-            <button
-              type="button"
-              onClick={() => setView({ kind: 'random' })}
-              className="group relative flex h-[400px] w-[300px] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-3xl border border-[#C4B5FD]/35 bg-gradient-to-b from-[#231942] via-[#141730] to-[#0D1022] p-6 text-left transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_28px_64px_rgba(0,0,0,0.65)] sm:h-[450px] sm:w-[355px]"
-              style={{
-                boxShadow: '0 18px 44px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.08)',
-              }}
-            >
-              <div className="pointer-events-none absolute -top-20 -right-20 h-56 w-56 rounded-full bg-[#C4B5FD]/15 blur-3xl" />
-              <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-[#C4B5FD]/40 bg-[#C4B5FD]/14 text-[#C4B5FD]">
-                <Shuffle className="h-8 w-8" />
-              </div>
-              <div className="relative space-y-2">
-                <span className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.26em] text-[#C4B5FD]">
-                  Endless Mode
+              {/* Playable Chapter Nodes */}
+              {CAMPAIGN_CHAPTERS.map((chapter) => {
+                const isSelected = selectedChapter.id === chapter.id;
+                const slice = campaignLevels.slice(chapter.startIndex, chapter.endIndex);
+                const cleared = slice.filter((l) => records[l.id]?.completed).length;
+
+                return (
+                  <button
+                    key={chapter.id}
+                    type="button"
+                    onClick={() => {
+                      if (isSelected) {
+                        setView({ kind: 'chapter', id: chapter.id });
+                      } else {
+                        setSelectedMapId(chapter.id);
+                      }
+                    }}
+                    style={{
+                      left: `${chapter.mapX}%`,
+                      top: `${chapter.mapY}%`,
+                    }}
+                    className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-2 outline-none"
+                  >
+                    <span
+                      className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 font-display text-base font-bold transition duration-200 sm:h-16 sm:w-16 sm:text-xl ${
+                        isSelected ? 'scale-115' : 'hover:scale-110'
+                      }`}
+                      style={{
+                        borderColor: chapter.accent,
+                        color: isSelected ? '#080B1A' : chapter.accent,
+                        backgroundColor: isSelected ? chapter.accent : 'rgba(10, 14, 30, 0.92)',
+                        boxShadow: isSelected
+                          ? `0 0 34px ${chapter.glow}, 0 0 0 6px rgba(255,255,255,0.08)`
+                          : `0 0 18px ${chapter.glow}`,
+                      }}
+                    >
+                      {chapter.roman}
+                      {chapter.isPreview && (
+                        <Sparkles className="absolute -top-1.5 -right-1.5 h-4 w-4 text-[#FFD166]" />
+                      )}
+                    </span>
+                    <span
+                      className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-wider transition ${
+                        isSelected
+                          ? 'bg-[#070A16]/90 text-[#FFF7DF]'
+                          : 'bg-[#070A16]/60 text-[#FFF3D6]/70 group-hover:text-[#FFF7DF]'
+                      }`}
+                    >
+                      {chapter.title}
+                    </span>
+                    <span className="text-[9px] font-mono-tech text-[#FFF3D6]/45">
+                      {chapter.isPreview ? 'Preview' : `${cleared}/${slice.length}`}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* Future Locked VI Node */}
+              <div
+                style={{ left: '93%', top: '40%' }}
+                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5 opacity-55"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-white/30 bg-[#0A0E1F]/80 text-[#C4B5FD] sm:h-12 sm:w-12">
+                  <Lock className="h-4 w-4" />
                 </span>
-                <h2 className="font-display text-3xl font-bold tracking-[0.08em] text-[#FFF7DF]">
-                  Random Sanctums
-                </h2>
-                <div className="pt-2 text-xs font-mono-tech font-bold text-[#C4B5FD]">
-                  Open Generator →
-                </div>
-              </div>
-            </button>
-
-            {/* Custom Creations Big Card */}
-            <button
-              type="button"
-              onClick={() => setView({ kind: 'custom' })}
-              className="group relative flex h-[400px] w-[300px] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-3xl border border-[#38F2E6]/32 bg-gradient-to-b from-[#0E2933] via-[#10182C] to-[#0B1020] p-6 text-left transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_28px_64px_rgba(0,0,0,0.65)] sm:h-[450px] sm:w-[355px]"
-              style={{
-                boxShadow: '0 18px 44px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,255,255,0.08)',
-              }}
-            >
-              <div className="pointer-events-none absolute -top-20 -right-20 h-56 w-56 rounded-full bg-[#38F2E6]/12 blur-3xl" />
-              <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-[#38F2E6]/40 bg-[#38F2E6]/14 text-[#38F2E6]">
-                <Grid3x3 className="h-8 w-8" />
-              </div>
-              <div className="relative space-y-2">
-                <span className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.26em] text-[#38F2E6]">
-                  Level Editor
+                <span className="whitespace-nowrap text-[9px] font-mono-tech uppercase tracking-wider text-[#FFF3D6]/50">
+                  Soon
                 </span>
-                <h2 className="font-display text-3xl font-bold tracking-[0.08em] text-[#FFF7DF]">
-                  Custom Levels
-                </h2>
-                <div className="pt-2 text-xs font-mono-tech font-bold text-[#38F2E6]">
-                  {customLevels.length} Saved →
-                </div>
               </div>
-            </button>
+            </div>
 
-            {/* Locked Mystery Chapter VI Card */}
-            <div className="flex h-[400px] w-[280px] shrink-0 snap-center flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center sm:h-[450px] sm:w-[310px]">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/15 bg-white/5 text-[#C4B5FD]/70">
-                <Lock className="h-7 w-7" />
-              </div>
-              <div className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.28em] text-[#C4B5FD]/70">
-                Chapter VI
-              </div>
-              <h3 className="font-display text-2xl font-bold tracking-[0.12em] text-[#FFF3D6]/65">
-                Coming Soon
-              </h3>
+            {/* Bottom Utility Mode Pills (Random & Custom) */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setView({ kind: 'random' })}
+                className="flex items-center gap-2 rounded-full border border-[#C4B5FD]/35 bg-[#191432]/85 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#DDD6FE] shadow-lg transition hover:border-[#C4B5FD]/70 hover:bg-[#241B4A]"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                Random Sanctums
+              </button>
+              <button
+                type="button"
+                onClick={() => setView({ kind: 'custom' })}
+                className="flex items-center gap-2 rounded-full border border-[#38F2E6]/35 bg-[#0D232E]/85 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#38F2E6] shadow-lg transition hover:border-[#38F2E6]/70 hover:bg-[#133240]"
+              >
+                <Grid3x3 className="h-3.5 w-3.5" />
+                Custom Levels ({customLevels.length})
+              </button>
             </div>
           </div>
+
+          {/* Crisp 16:9 Selected Chapter Inspection Panel (ZERO stretching!) */}
+          <aside className="mx-auto w-full max-w-md shrink-0 rounded-3xl border border-white/12 bg-[#0D1124]/92 p-5 shadow-2xl backdrop-blur-md lg:mx-0 lg:w-[370px]">
+            <ChapterPreviewThumb level={selectedSlice[0]} />
+
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <span
+                className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.26em]"
+                style={{ color: selectedChapter.accent }}
+              >
+                Chapter {selectedChapter.roman}
+              </span>
+              <span className="text-[10px] font-mono-tech text-[#FFF3D6]/55">
+                {selectedChapter.isPreview
+                  ? '1 Playable · 3 Soon'
+                  : `${selectedCleared}/${selectedSlice.length} Cleared`}
+              </span>
+            </div>
+
+            <h2 className="mt-1 font-display text-2xl font-bold tracking-[0.1em] text-[#FFF7DF]">
+              {selectedChapter.title}
+            </h2>
+            <p className="mt-0.5 text-xs text-[#FFF3D6]/55">{selectedChapter.realm}</p>
+
+            <button
+              type="button"
+              onClick={() => setView({ kind: 'chapter', id: selectedChapter.id })}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080B1A] shadow-lg transition hover:brightness-110 active:scale-[0.99]"
+              style={{ backgroundColor: selectedChapter.accent }}
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Enter Chapter {selectedChapter.roman}
+            </button>
+          </aside>
         </div>
       )}
 
+      {/* VIEW 2: CHAPTER LEVEL GRID */}
       {view.kind === 'chapter' && activeChapter && (
-        <div className="solstice-scroll flex-1 overflow-y-auto px-6 py-8">
+        <div className="solstice-scroll relative z-10 flex-1 overflow-y-auto px-6 py-8">
           <div className="mx-auto max-w-6xl">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {campaignLevels
@@ -639,8 +625,9 @@ export function LevelSelect({
         </div>
       )}
 
+      {/* VIEW 3: RANDOM GENERATOR */}
       {view.kind === 'random' && (
-        <div className="flex flex-1 items-center justify-center p-6">
+        <div className="relative z-10 flex flex-1 items-center justify-center p-6">
           <section className="w-full max-w-2xl rounded-3xl border border-[#C4B5FD]/35 bg-gradient-to-br from-[#1C163B]/95 via-[#131732]/95 to-[#101C32]/95 p-6 shadow-2xl sm:p-8">
             <div className="flex flex-col gap-5">
               <div>
@@ -711,8 +698,9 @@ export function LevelSelect({
         </div>
       )}
 
+      {/* VIEW 4: CUSTOM LEVELS */}
       {view.kind === 'custom' && (
-        <div className="solstice-scroll flex-1 overflow-y-auto px-6 py-8">
+        <div className="solstice-scroll relative z-10 flex-1 overflow-y-auto px-6 py-8">
           <div className="mx-auto max-w-6xl space-y-6">
             <div className="flex justify-end">
               <button
