@@ -1,13 +1,17 @@
-import { ArrowLeft, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Volume2, VolumeX } from 'lucide-react';
 
 interface PauseOverlayProps {
   levelName: string;
   muted: boolean;
   fromEditor: boolean;
+  randomSeed?: string;
   touchPref: 'auto' | 'on' | 'off';
   onCycleTouchPref: () => void;
   onResume: () => void;
   onRestart: () => void;
+  onNewRandomLevel?: () => void;
+  onCopySeedLink?: () => void;
   onLevelSelect: () => void;
   onReturnToEditor: () => void;
   onOpenSoundscapes: () => void;
@@ -21,10 +25,13 @@ export function PauseOverlay({
   levelName,
   muted,
   fromEditor,
+  randomSeed,
   touchPref,
   onCycleTouchPref,
   onResume,
   onRestart,
+  onNewRandomLevel,
+  onCopySeedLink,
   onLevelSelect,
   onReturnToEditor,
   onOpenSoundscapes,
@@ -33,6 +40,7 @@ export function PauseOverlay({
   onMainMenu,
   onToggleMute,
 }: PauseOverlayProps) {
+  const [copiedSeed, setCopiedSeed] = useState(false);
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070914]/65 backdrop-blur-sm">
       <div className="w-full max-w-xs rounded-2xl border border-[#FFF3D6]/20 bg-[#101426]/92 p-6 text-center shadow-2xl">
@@ -59,6 +67,31 @@ export function PauseOverlay({
             <RotateCcw className="h-4 w-4" />
             Restart Level
           </button>
+
+          {randomSeed && onNewRandomLevel && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={onNewRandomLevel}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C4B5FD]/40 bg-[#C4B5FD]/12 py-2 text-xs font-semibold text-[#DDD6FE] transition hover:bg-[#C4B5FD]/22"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                New Seed
+              </button>
+              {onCopySeedLink && (
+                <button
+                  onClick={() => {
+                    onCopySeedLink();
+                    setCopiedSeed(true);
+                    window.setTimeout(() => setCopiedSeed(false), 1800);
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[#38F2E6]/35 bg-[#38F2E6]/10 py-2 text-xs font-semibold text-[#38F2E6] transition hover:bg-[#38F2E6]/20"
+                >
+                  {copiedSeed ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedSeed ? 'Copied!' : 'Share Link'}
+                </button>
+              )}
+            </div>
+          )}
 
           {fromEditor ? (
             <button

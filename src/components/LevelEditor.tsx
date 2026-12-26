@@ -71,7 +71,7 @@ const PALETTE: PaletteItem[] = [
   { tile: 'CHECKPOINT', label: 'Checkpoint', swatch: '#FCD34D', group: 'Mechanics', hint: 'Mid-level respawn lantern' },
   { tile: 'PHASE_LOCK_ZONE', label: 'Phase Lock', swatch: '#B34D6B', group: 'Mechanics', hint: 'Blocks shifting' },
   { tile: 'DASH_ORB', label: 'Dash Orb', swatch: '#34D399', group: 'Mechanics', hint: 'Refills air dash' },
-  { tile: 'AUDIO_RELIC', label: 'Audio Relic', swatch: '#C4B5FD', group: 'Mechanics', hint: 'Music collectible' },
+  { tile: 'AUDIO_RELIC', label: 'Audio Relic', swatch: '#C4B5FD', group: 'Mechanics', hint: 'Unlocks a Soundscape track when collected in play' },
   { tile: 'SPAWN', label: 'Spawn', swatch: '#8CE99A', group: 'Mechanics', hint: 'Start point (1)' },
   { tile: 'EXIT_PORTAL', label: 'Exit Portal', swatch: '#99F6E4', group: 'Mechanics', hint: 'Level goal' },
   { tile: 'SHARD_SOLAR', label: 'Solar Shard', swatch: '#FFD166', group: 'Shards', hint: 'Collect in Solar' },
@@ -129,6 +129,7 @@ export function LevelEditor({
   const [jsonModal, setJsonModal] = useState<'export' | 'import' | null>(null);
   const [jsonText, setJsonText] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paintingRef = useRef<{ active: boolean; erase: boolean; snapshotPushed: boolean }>({
@@ -295,6 +296,7 @@ export function LevelEditor({
         }
       }
       nextTiles[row][col] = target;
+      setIsDirty(true);
       return { ...prev, tiles: nextTiles };
     });
   };
@@ -331,12 +333,14 @@ export function LevelEditor({
       isRandom: false,
     });
     setPreviewReality(gen.startingReality);
+    setIsDirty(true);
     showToast('ok', `Generated "${gen.name}" (${gen.randomSeed})!`);
   };
 
   const handleClear = () => {
     pushUndo(draft.tiles);
     setDraft((prev) => ({ ...prev, tiles: createEmptyGrid(true) }));
+    setIsDirty(true);
     showToast('ok', 'Grid cleared (bordered).');
   };
 
@@ -353,6 +357,7 @@ export function LevelEditor({
     };
     setDraft(saved);
     onSaveLevel(saved);
+    setIsDirty(false);
     showToast('ok', `Saved "${cleanName}"!`);
   };
 
@@ -395,7 +400,16 @@ export function LevelEditor({
     setDraft(level);
     setPreviewReality(level.startingReality);
     setJsonModal(null);
+    setIsDirty(true);
     showToast('ok', `Imported "${level.name}"!`);
+  };
+
+  const handleBackClick = () => {
+    if (isDirty) {
+      const ok = window.confirm('You have unsaved changes. Leave the editor and discard them?');
+      if (!ok) return;
+    }
+    onBack();
   };
 
   const groups: Array<PaletteItem['group']> = ['Structure', 'Hazards', 'Enemies', 'Mechanics', 'Shards'];
@@ -403,10 +417,10 @@ export function LevelEditor({
   return (
     <div className="relative flex h-full w-full flex-col bg-[#0A0E1E] text-[#FFF3D6] overflow-hidden">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0E1328] px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0E1328] px-3 py-2 md:px-4 md:py-2.5">
+        <div className="flex items-center gap-2 md:gap-2.5">
           <button
-            onClick={onBack}
+            onClick={handleBackClick}
             className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-[#FFF3D6]/85 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -419,9 +433,12 @@ export function LevelEditor({
             type="text"
             value={draft.name}
             maxLength={32}
-            onChange={(e) => setDraft((prev) => ({ ...prev, name: e.target.value }))}
+            onChange={(e) => {
+              setIsDirty(true);
+              setDraft((prev) => ({ ...prev, name: e.target.value }));
+            }}
             aria-label="Level name"
-            className="w-44 rounded-lg border border-white/15 bg-[#070A16] px-2.5 py-1.5 text-xs font-semibold text-[#FFF3D6] outline-none focus:border-[#38F2E6]/65 sm:w-52"
+            className="w-40 rounded-lg border border-white/15 bg-[#070A16] px-2.5 py-1.5 text-base font-semibold text-[#FFF3D6] outline-none focus:border-[#38F2E6]/65 sm:w-52 md:text-xs"
             placeholder="Level name..."
           />
 
@@ -513,10 +530,10 @@ export function LevelEditor({
         </div>
       </div>
 
-      {/* Main Editor Body */}
-      <div className="flex flex-1 min-h-0">
-        {/* Left Tile Palette */}
-        <aside className="solstice-scroll flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r border-white/10 bg-[#0D1224] p-3">
+      {/* Main Editor Body — canvas on top on mobile portrait, classic left sidebar on desktop */}
+      <div className="flex flex-1 flex-col-reverse min-h-0 md:flex-row">
+        {/* Left Tile Palette (bottom scrollable drawer on mobile portrait) */}
+        <aside className="solstice-scroll flex max-h-[36dvh] w-full shrink-0 flex-col gap-3 overflow-y-auto border-t border-white/10 bg-[#0D1224] p-3 md:max-h-none md:w-48 md:border-t-0 md:border-r">
           <button
             onClick={() => setSelectedTile('EMPTY')}
             className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
@@ -526,7 +543,9 @@ export function LevelEditor({
             }`}
           >
             <Eraser className="h-3.5 w-3.5" />
-            Eraser (Right-Click)
+            <span>
+              Eraser <span className="hidden md:inline">(Right-Click)</span>
+            </span>
           </button>
 
           {groups.map((group) => (
@@ -629,9 +648,15 @@ export function LevelEditor({
                   Tile ({hoverCell.col}, {hoverCell.row})
                 </span>
               )}
+              <span className="text-[#FFF3D6]/40">
+                {draft.cols}×{draft.rows}
+              </span>
             </div>
             <span className="text-[#FFF3D6]/45">
-              Left-drag: paint · Right-drag: erase · Esc in Test Play returns here
+              <span className="hidden md:inline">
+                Left-drag: paint · Right-drag: erase · Esc in Test Play returns here
+              </span>
+              <span className="md:hidden">Tap/drag to paint · Use Eraser to remove</span>
             </span>
           </div>
 

@@ -60,6 +60,21 @@ export function generateSeedString(): string {
   return out;
 }
 
+/**
+ * Deterministic UTC daily seed (100% client-side, 0 DB storage).
+ */
+export function getDailySeed(date = new Date()): string {
+  const iso = date.toISOString().slice(0, 10);
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let h = hashSeed(`SOLSTICE-DAILY-${iso}`);
+  let out = 'D';
+  for (let i = 0; i < 5; i++) {
+    out += chars[h % chars.length];
+    h = Math.abs(Math.floor(h / chars.length) ^ (h >>> 3));
+  }
+  return out;
+}
+
 function intBetween(rng: () => number, min: number, max: number): number {
   return min + Math.floor(rng() * (max - min + 1));
 }

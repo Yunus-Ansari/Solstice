@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Check, Lock, Music, Volume2, VolumeX, X } from 'lucide-react';
 import { SOUNDSCAPE_TRACKS } from '../audio/tracks';
 
@@ -24,13 +25,24 @@ export function SoundscapeDrawer({
 }: SoundscapeDrawerProps) {
   const unlockedSet = new Set(unlockedTracks);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#060812]/72 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl border border-[#38F2E6]/28 bg-[#0E1326]/95 p-5 text-[#FFF3D6] shadow-2xl"
+        className="solstice-scroll max-h-[86dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#38F2E6]/28 bg-[#0E1326]/95 p-5 text-[#FFF3D6] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -129,9 +141,24 @@ export function SoundscapeDrawer({
                 </div>
 
                 {active ? (
-                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-[#38F2E6]/20 px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase text-[#38F2E6]">
-                    <Check className="h-3 w-3" />
-                    Playing
+                  <span
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono-tech font-bold uppercase ${
+                      muted
+                        ? 'bg-white/10 text-[#FFF3D6]/60'
+                        : 'bg-[#38F2E6]/20 text-[#38F2E6]'
+                    }`}
+                  >
+                    {muted ? (
+                      <>
+                        <VolumeX className="h-3 w-3" />
+                        Muted
+                      </>
+                    ) : (
+                      <>
+                        <Check className="h-3 w-3" />
+                        Playing
+                      </>
+                    )}
                   </span>
                 ) : unlocked ? (
                   <span className="shrink-0 text-[10px] font-mono-tech uppercase tracking-wider text-[#FFF3D6]/45">
@@ -143,7 +170,7 @@ export function SoundscapeDrawer({
           })}
         </div>
 
-        <p className="mt-3 text-center text-[10px] font-mono-tech text-[#FFF3D6]/45">
+        <p className="mt-3 hidden text-center text-[10px] font-mono-tech text-[#FFF3D6]/45 sm:block">
           Shortcuts: [ / ] switch track · M mute · Collect glowing notes mid-level to unlock forever
         </p>
       </div>

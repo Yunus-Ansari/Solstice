@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Check, Diamond, Lock, Palette, Sparkles, X } from 'lucide-react';
 import {
   COMPANION_PETS,
@@ -22,6 +23,17 @@ export function CosmeticsModal({
   onSelectPet,
   onClose,
 }: CosmeticsModalProps) {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
   return (
     <div
       className="solstice-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
@@ -63,7 +75,7 @@ export function CosmeticsModal({
         <div className="mt-4">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-mono-tech font-bold uppercase tracking-wider text-[#38F2E6]">
             <Sparkles className="h-3.5 w-3.5" />
-            Companion Pet (Choose independently!)
+            Companion Pet (Choose independently)
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {COMPANION_PETS.map((pet) => {

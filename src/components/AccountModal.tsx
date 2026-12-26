@@ -151,7 +151,7 @@ export function AccountModal({
       aria-label="Solstice Cloud Account"
     >
       <div
-        className="solstice-modal-card solstice-scroll relative w-full max-w-[440px] p-6 text-[#FFF3D6] sm:p-7"
+        className="solstice-modal-card solstice-scroll relative max-h-[86dvh] w-full max-w-[440px] overflow-y-auto p-6 text-[#FFF3D6] sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Ambient Solar / Eclipse corner glows */}
@@ -350,7 +350,7 @@ export function AccountModal({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="solar_wanderer"
-                      className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-sm text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#FFD166] focus:ring-2 focus:ring-[#FFD166]/20"
+                      className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-base text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#FFD166] focus:ring-2 focus:ring-[#FFD166]/20 sm:text-sm"
                     />
                   </div>
                 </div>
@@ -373,7 +373,7 @@ export function AccountModal({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-sm text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#FFD166] focus:ring-2 focus:ring-[#FFD166]/20"
+                      className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-base text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#FFD166] focus:ring-2 focus:ring-[#FFD166]/20 sm:text-sm"
                     />
                   </div>
                 </div>
@@ -396,8 +396,8 @@ export function AccountModal({
                     autoComplete="username"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-sm text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#38F2E6] focus:ring-2 focus:ring-[#38F2E6]/20"
+                    placeholder="username or you@example.com"
+                    className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-base text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#38F2E6] focus:ring-2 focus:ring-[#38F2E6]/20 sm:text-sm"
                   />
                 </div>
               </div>
@@ -422,7 +422,7 @@ export function AccountModal({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min 6 characters"
-                  className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-10 pl-10 text-sm text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#38F2E6] focus:ring-2 focus:ring-[#38F2E6]/20"
+                  className="w-full rounded-xl border border-white/12 bg-[#070A16]/90 py-2.5 pr-10 pl-10 text-base text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:border-[#38F2E6] focus:ring-2 focus:ring-[#38F2E6]/20 sm:text-sm"
                 />
                 <button
                   type="button"
@@ -473,12 +473,20 @@ export function AccountModal({
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className={`w-full rounded-xl border bg-[#070A16]/90 py-2.5 pr-3.5 pl-10 text-sm text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:ring-2 ${
+                    className={`w-full rounded-xl border bg-[#070A16]/90 py-2.5 pr-10 pl-10 text-base text-[#FFF3D6] placeholder:text-[#FFF3D6]/30 outline-none transition focus:ring-2 sm:text-sm ${
                       confirmPassword && confirmPassword !== password
                         ? 'border-rose-400/70 focus:border-rose-400 focus:ring-rose-400/20'
                         : 'border-white/12 focus:border-[#FFD166] focus:ring-[#FFD166]/20'
                     }`}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute top-1/2 right-3 -translate-y-1/2 text-[#FFF3D6]/45 transition hover:text-[#FFF3D6]"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
             )}

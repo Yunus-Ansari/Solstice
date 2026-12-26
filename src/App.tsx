@@ -7,6 +7,7 @@ import { ControllerSettingsModal } from './components/ControllerSettingsModal';
 import { computeAchievements } from './storage/achievements';
 import { CosmeticsModal } from './components/CosmeticsModal';
 import { DownloadModal } from './components/DownloadModal';
+import { UpdateModal, checkForAppUpdate, type AppUpdateInfo } from './components/UpdateModal';
 import { GameHUD } from './components/GameHUD';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { TwoPlayerSetupModal } from './components/TwoPlayerSetupModal';
@@ -91,7 +92,7 @@ export default function App() {
   );
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
     typeof window !== 'undefined'
-      ? window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window
+      ? Boolean(window.matchMedia?.('(pointer: coarse)').matches)
       : false
   );
   const [showSoundscapes, setShowSoundscapes] = useState(false);
@@ -100,6 +101,19 @@ export default function App() {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
   const [showDownload, setShowDownload] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<AppUpdateInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void checkForAppUpdate().then((info) => {
+      if (active && info) {
+        setAvailableUpdate(info);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const isNativeOrInstalledApp =
     typeof window !== 'undefined' &&
     (Boolean(
@@ -659,6 +673,18 @@ export default function App() {
     [pickNextLockedTrackId, startLevel]
   );
 
+  // Support shareable ?seed=XXXXXX links (100% client-side, 0 DB bytes)
+  const seedAutoLaunchedRef = useRef(false);
+  useEffect(() => {
+    if (seedAutoLaunchedRef.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const seed = params.get('seed')?.trim();
+    if (seed && seed.length >= 3 && seed.length <= 16) {
+      seedAutoLaunchedRef.current = true;
+      handleGenerateRandom({ seed: seed.toUpperCase(), size: 'scrolling' });
+    }
+  }, [handleGenerateRandom]);
+
   const handlePlay = useCallback(() => {
     inputRef.current?.setTwoPlayerSources('any', 'arrows');
     if (simRef.current) simRef.current.twoPlayerMode = 'off';
@@ -788,6 +814,7 @@ export default function App() {
     showLeaderboard ||
     showAchievements ||
     showDownload ||
+    availableUpdate !== null ||
     twoPlayerSetupMode !== null ||
     showControllerSettings;
 
@@ -798,7 +825,9 @@ export default function App() {
     enabled: !isInActiveGameplay && !isRemappingGamepad,
     mapping: gamepadConfig.mapping,
     onBack: () => {
-      if (showControllerSettings) {
+      if (availableUpdate) {
+        setAvailableUpdate(null);
+      } else if (showControllerSettings) {
         setShowControllerSettings(false);
       } else if (showDownload) {
         setShowDownload(false);
@@ -920,10 +949,22 @@ export default function App() {
               levelName={snap.levelName}
               muted={muted}
               fromEditor={snap.fromEditor}
+              randomSeed={snap.isRandom ? snap.randomSeed : undefined}
               touchPref={touchPref}
               onCycleTouchPref={handleCycleTouchPref}
               onResume={handleResume}
               onRestart={handleRestart}
+              onNewRandomLevel={snap.isRandom ? () => handleGenerateRandom() : undefined}
+              onCopySeedLink={
+                snap.isRandom && snap.randomSeed
+                  ? () => {
+                      const shareUrl = `https://solstice-three-chi.vercel.app/?seed=${encodeURIComponent(
+                        snap.randomSeed!
+                      )}`;
+                      void navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                    }
+                  : undefined
+              }
               onLevelSelect={handleOpenLevels}
               onReturnToEditor={handleReturnToEditor}
               onOpenSoundscapes={() => setShowSoundscapes(true)}
@@ -1175,6 +1216,13 @@ export default function App() {
             });
           }}
           onClose={() => setShowDownload(false)}
+        />
+      )}
+
+      {availableUpdate && (
+        <UpdateModal
+          update={availableUpdate}
+          onClose={() => setAvailableUpdate(null)}
         />
       )}
 
