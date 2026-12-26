@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
+  applyCors,
   createSessionToken,
   handleApiError,
   hashPassword,
@@ -8,6 +9,7 @@ import {
 import { getCollections } from '../_lib/db.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  if (applyCors(req, res)) return;
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
@@ -89,10 +91,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     };
 
     await saves.insertOne(saveDoc);
-    setSessionCookie(res, createSessionToken(userId, username));
+    const token = createSessionToken(userId, username);
+    setSessionCookie(res, token);
     res.status(201).json({
       user: { id: userId, username, email },
       save: saveDoc,
+      token,
     });
   } catch (err) {
     handleApiError(res, err);

@@ -4,6 +4,38 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 const COOKIE_NAME = 'solstice_session';
 const SESSION_TTL_SEC = 60 * 60 * 24 * 30; // 30 days
 
+const ALLOWED_ORIGINS = new Set([
+  'https://solstice-three-chi.vercel.app',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'null',
+]);
+
+/**
+ * Sets CORS headers for packaged Android (https://localhost) and Electron (file:// -> null)
+ * apps talking to the live Vercel API. Returns true if the request was an OPTIONS preflight
+ * that has already been answered.
+ */
+export function applyCors(req: VercelRequest, res: VercelResponse): boolean {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return true;
+  }
+  return false;
+}
+
 export interface SessionPayload {
   userId: string;
   username: string;
@@ -85,6 +117,14 @@ export function parseCookies(header?: string): Record<string, string> {
 }
 
 export function getSessionFromRequest(req: VercelRequest): SessionPayload | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) {
+      const verified = verifySessionToken(bearer);
+      if (verified) return verified;
+    }
+  }
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[COOKIE_NAME];
   if (!token) return null;

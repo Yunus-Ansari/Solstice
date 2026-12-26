@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getSessionFromRequest, handleApiError } from './_lib/auth.js';
+import { applyCors, getSessionFromRequest, handleApiError } from './_lib/auth.js';
 import { getDb } from './_lib/db.js';
 
 interface LeaderboardEntry {
@@ -19,6 +19,7 @@ const MAX_LEADERBOARD_ENTRIES = 100;
  * - Cached at Vercel Edge for 60s (stale-while-revalidate 300s) so 99% of reads hit zero DB load.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  if (applyCors(req, res)) return;
   try {
     const db = await getDb();
     const col = db.collection<LeaderboardEntry & { levelId: string }>('leaderboards');

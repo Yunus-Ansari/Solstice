@@ -1,8 +1,41 @@
 import { DEFAULT_TRACK_ID } from '../audio/tracks';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
-import { apiUrl } from './apiUrl';
+import { apiUrl, isPackagedApp } from './apiUrl';
 import { decodeCloudSave, encodeCloudSave } from './saveCodec';
 import type { FullLocalSave } from './storage';
+
+const TOKEN_STORAGE_KEY = 'solstice_session_token_v1';
+
+function getStoredToken(): string | null {
+  if (!isPackagedApp() || typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredToken(token?: string): void {
+  if (!isPackagedApp() || typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  const token = getStoredToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 export interface CloudUser {
   id: string;
@@ -102,7 +135,10 @@ export async function fetchCloudSession(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch(apiUrl('/api/auth/me'), { credentials: 'include' });
+    const res = await fetch(apiUrl('/api/auth/me'), {
+      headers: authHeaders(),
+      credentials: 'include',
+    });
     if (!res.ok) {
       return { user: null, save: null };
     }
@@ -110,6 +146,9 @@ export async function fetchCloudSession(): Promise<{
       user: CloudUser | null;
       save: unknown;
     };
+    if (!data.user) {
+      setStoredToken(undefined);
+    }
     return { user: data.user ?? null, save: decodeCloudSave(data.save) };
   } catch {
     return { user: null, save: null };
@@ -125,7 +164,7 @@ export async function registerCloudAccount(
   try {
     const res = await fetch(apiUrl('/api/auth/register'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({
         username,
@@ -137,9 +176,11 @@ export async function registerCloudAccount(
     const data = (await res.json()) as {
       user?: CloudUser;
       save?: unknown;
+      token?: string;
       error?: string;
     };
     if (!res.ok) return { error: data.error ?? 'Could not create account.' };
+    if (data.token) setStoredToken(data.token);
     return { user: data.user, save: decodeCloudSave(data.save) };
   } catch {
     return { error: 'Network error — could not reach server.' };
@@ -153,16 +194,18 @@ export async function loginCloudAccount(
   try {
     const res = await fetch(apiUrl('/api/auth/login'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ identifier, password }),
     });
     const data = (await res.json()) as {
       user?: CloudUser;
       save?: unknown;
+      token?: string;
       error?: string;
     };
     if (!res.ok) return { error: data.error ?? 'Invalid credentials.' };
+    if (data.token) setStoredToken(data.token);
     return { user: data.user, save: decodeCloudSave(data.save) };
   } catch {
     return { error: 'Network error — could not reach server.' };
@@ -171,9 +214,15 @@ export async function loginCloudAccount(
 
 export async function logoutCloudAccount(): Promise<void> {
   try {
-    await fetch(apiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
+    await fetch(apiUrl('/api/auth/logout'), {
+      method: 'POST',
+      headers: authHeaders(),
+      credentials: 'include',
+    });
   } catch {
     // Ignore
+  } finally {
+    setStoredToken(undefined);
   }
 }
 
@@ -183,7 +232,7 @@ export async function pushCloudSave(
   try {
     const res = await fetch(apiUrl('/api/save'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify(encodeCloudSave(save)),
     });
@@ -206,7 +255,7 @@ export async function submitLeaderboardEntry(
   try {
     await fetch(apiUrl('/api/leaderboard'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       credentials: 'include',
       body: JSON.stringify({ levelId, timeMs, deaths, shards }),
     });
