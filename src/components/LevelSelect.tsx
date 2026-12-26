@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Diamond,
   Grid3x3,
+  Lock,
   Music,
   Pencil,
   Play,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   Shuffle,
   Skull,
+  Sparkles,
   Timer,
   Trash2,
 } from 'lucide-react';
@@ -248,6 +250,70 @@ function LevelCard({
   );
 }
 
+interface ChapterDef {
+  id: string;
+  numeral: string;
+  title: string;
+  tagline: string;
+  accent: string;
+  border: string;
+  glow: string;
+  gradient: string;
+  startIndex: number;
+  endIndex: number; // exclusive
+}
+
+const CAMPAIGN_CHAPTERS: ChapterDef[] = [
+  {
+    id: 'ch-1',
+    numeral: 'CHAPTER I',
+    title: 'Dawn Ruins',
+    tagline: 'Awaken the lantern, freeze oasis pools, and cross the desert causeways.',
+    accent: '#FFD166',
+    border: 'rgba(255, 209, 102, 0.30)',
+    glow: 'rgba(255, 209, 102, 0.08)',
+    gradient: 'from-[#2A1D19]/90 via-[#15172B]/92 to-[#101426]/95',
+    startIndex: 0,
+    endIndex: 4,
+  },
+  {
+    id: 'ch-2',
+    numeral: 'CHAPTER II',
+    title: 'Mirror Canyon',
+    tagline: 'Alternating reality corridors, crumbling bridges, and shifting vaults.',
+    accent: '#38F2E6',
+    border: 'rgba(56, 242, 230, 0.28)',
+    glow: 'rgba(56, 242, 230, 0.07)',
+    gradient: 'from-[#10252E]/90 via-[#12182D]/92 to-[#0E1324]/95',
+    startIndex: 4,
+    endIndex: 8,
+  },
+  {
+    id: 'ch-3',
+    numeral: 'CHAPTER III',
+    title: 'Shattered Aqueduct',
+    tagline: 'Phase-locks silence your lantern across high updrafts and ancient arches.',
+    accent: '#C4B5FD',
+    border: 'rgba(196, 181, 253, 0.28)',
+    glow: 'rgba(196, 181, 253, 0.07)',
+    gradient: 'from-[#1E1736]/90 via-[#14162E]/92 to-[#0E1224]/95',
+    startIndex: 8,
+    endIndex: 12,
+  },
+  {
+    id: 'ch-4',
+    numeral: 'CHAPTER IV',
+    title: 'Eclipse Crown',
+    tagline: 'Master trials ascending toward the Eclipse Sovereign.',
+    accent: '#FDA4AF',
+    border: 'rgba(253, 164, 175, 0.30)',
+    glow: 'rgba(253, 164, 175, 0.07)',
+    gradient: 'from-[#2C1624]/90 via-[#18152C]/92 to-[#0E1122]/95',
+    startIndex: 12,
+    endIndex: 16,
+  },
+];
+
 export function LevelSelect({
   campaignLevels,
   customLevels,
@@ -386,23 +452,120 @@ export function LevelSelect({
             </div>
           </section>
 
-          <section>
-            <div className="mb-3 flex items-center gap-2 text-xs font-mono-tech uppercase tracking-[0.22em] text-[#FFD166]">
-              Campaign · {campaignLevels.length} Trials
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {campaignLevels.map((lvl, idx) => (
-                <LevelCard
-                  key={lvl.id}
-                  level={lvl}
-                  index={idx}
-                  record={records[lvl.id]}
-                  unlockedTracks={unlockedTracks}
-                  onPlay={() => onPlayLevel(lvl, idx)}
-                />
-              ))}
-            </div>
-          </section>
+          {/* Campaign Chapters — Big themed cards with progress & Chapter V Coming Soon teaser */}
+          <div className="space-y-6">
+            {CAMPAIGN_CHAPTERS.map((chapter) => {
+              const slice = campaignLevels.slice(chapter.startIndex, chapter.endIndex);
+              if (slice.length === 0) return null;
+              const clearedCount = slice.filter((l) => records[l.id]?.completed).length;
+              const pct = Math.round((clearedCount / slice.length) * 100);
+
+              return (
+                <section
+                  key={chapter.id}
+                  className={`relative overflow-hidden rounded-3xl border bg-gradient-to-br p-4 shadow-2xl sm:p-6 ${chapter.gradient}`}
+                  style={{
+                    borderColor: chapter.border,
+                    boxShadow: `0 18px 48px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)`,
+                  }}
+                >
+                  <div
+                    className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full blur-3xl"
+                    style={{ backgroundColor: chapter.glow }}
+                  />
+
+                  <div className="relative mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
+                    <div>
+                      <div
+                        className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.28em]"
+                        style={{ color: chapter.accent }}
+                      >
+                        {chapter.numeral}
+                      </div>
+                      <h2 className="mt-1 font-display text-xl font-bold tracking-[0.1em] text-[#FFF7DF] sm:text-2xl">
+                        {chapter.title}
+                      </h2>
+                      <p className="mt-1 max-w-xl text-xs text-[#FFF3D6]/60">
+                        {chapter.tagline}
+                      </p>
+                    </div>
+
+                    <div className="flex min-w-[140px] flex-col items-end gap-1.5">
+                      <span
+                        className="rounded-full border px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider"
+                        style={{
+                          borderColor: chapter.border,
+                          color: chapter.accent,
+                          backgroundColor: 'rgba(7, 10, 22, 0.55)',
+                        }}
+                      >
+                        {clearedCount}/{slice.length} Cleared
+                      </span>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: chapter.accent,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {slice.map((lvl, localIdx) => {
+                      const globalIdx = chapter.startIndex + localIdx;
+                      return (
+                        <LevelCard
+                          key={lvl.id}
+                          level={lvl}
+                          index={globalIdx}
+                          record={records[lvl.id]}
+                          unlockedTracks={unlockedTracks}
+                          onPlay={() => onPlayLevel(lvl, globalIdx)}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+
+            {/* Chapter V — Suspenseful Coming Soon Teaser Card */}
+            <section className="relative overflow-hidden rounded-3xl border border-dashed border-[#38F2E6]/35 bg-gradient-to-br from-[#0A1424]/95 via-[#0E1124]/95 to-[#170F22]/95 p-6 shadow-2xl sm:p-8">
+              <div className="pointer-events-none absolute -top-20 -left-20 h-56 w-56 rounded-full bg-[#38F2E6]/8 blur-3xl" />
+              <div className="pointer-events-none absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-[#C4B5FD]/8 blur-3xl" />
+
+              <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38F2E6]/40 bg-[#38F2E6]/12 px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-[0.22em] text-[#38F2E6]">
+                      <Lock className="h-3 w-3" />
+                      Chapter V · Coming Soon
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/30 bg-[#FFD166]/10 px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166]">
+                      <Sparkles className="h-3 w-3" />
+                      Underworld Update
+                    </span>
+                  </div>
+                  <h2 className="font-display text-2xl font-bold tracking-[0.12em] text-[#FFF7DF] sm:text-3xl">
+                    The Hollow Underworld
+                  </h2>
+                  <p className="max-w-2xl text-xs leading-relaxed text-[#FFF3D6]/65 sm:text-sm">
+                    Descend beneath the desert ruins into multi-layered subterranean caverns,
+                    hidden tunnels, breakable floors, secret relic vaults, and a new multi-phase
+                    <span className="font-semibold text-[#38F2E6]"> Tide Leviathan</span> boss fight.
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-white/10 bg-[#070A16]/75 px-4 py-3 text-xs font-mono-tech text-[#FFF3D6]/60">
+                  <Lock className="h-4 w-4 text-[#38F2E6]/75" />
+                  <span>Sealed Until Next Act</span>
+                </div>
+              </div>
+            </section>
+          </div>
 
           <section>
             <div className="mb-3 flex items-center justify-between">
