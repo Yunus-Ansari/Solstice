@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Diamond,
   Grid3x3,
   Lock,
@@ -94,8 +96,8 @@ function LevelCard({
     record?.medal === 'solar'
       ? '#FFD166'
       : record?.medal === 'eclipse'
-      ? '#38F2E6'
-      : '#E6A972';
+        ? '#38F2E6'
+        : '#E6A972';
 
   useEffect(() => {
     if (thumbRef.current) {
@@ -135,8 +137,8 @@ function LevelCard({
               {record.medal === 'solar'
                 ? 'Gold'
                 : record.medal === 'eclipse'
-                ? 'Silver'
-                : 'Clear'}
+                  ? 'Silver'
+                  : 'Clear'}
             </div>
           </div>
         )}
@@ -180,11 +182,10 @@ function LevelCard({
                   ? `Audio Relic collected: ${relicTrack.name}`
                   : `Contains Audio Relic: ${relicTrack.name}`
               }
-              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-                relicOwned
-                  ? 'border-[#38F2E6]/45 bg-[#38F2E6]/12 text-[#38F2E6]'
-                  : 'border-white/20 bg-white/5 text-[#FFF3D6]/60'
-              }`}
+              className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${relicOwned
+                ? 'border-[#38F2E6]/45 bg-[#38F2E6]/12 text-[#38F2E6]'
+                : 'border-white/20 bg-white/5 text-[#FFF3D6]/60'
+                }`}
             >
               {relicOwned ? <CheckCircle2 className="h-3 w-3" /> : <Music className="h-3 w-3" />}
             </span>
@@ -312,7 +313,122 @@ const CAMPAIGN_CHAPTERS: ChapterDef[] = [
     startIndex: 12,
     endIndex: 16,
   },
+  {
+    id: 'ch-5',
+    numeral: 'CHAPTER V',
+    title: 'Hollow Underworld',
+    tagline: 'Subterranean caverns, drop shafts & the Tide Leviathan ahead.',
+    accent: '#38F2E6',
+    border: 'rgba(56, 242, 230, 0.35)',
+    glow: 'rgba(56, 242, 230, 0.08)',
+    gradient: 'from-[#0A192A]/95 via-[#10142A]/95 to-[#1A1026]/95',
+    startIndex: 16,
+    endIndex: 17,
+  },
 ];
+
+function ChapterPosterCard({
+  chapter,
+  previewLevel,
+  clearedCount,
+  totalCount,
+  isPreview,
+  onSelect,
+}: {
+  chapter: ChapterDef;
+  previewLevel?: LevelData;
+  clearedCount: number;
+  totalCount: number;
+  isPreview?: boolean;
+  onSelect: () => void;
+}) {
+  const thumbRef = useRef<HTMLCanvasElement | null>(null);
+  const pct = totalCount > 0 ? Math.round((clearedCount / totalCount) * 100) : 0;
+
+  useEffect(() => {
+    if (thumbRef.current && previewLevel) {
+      renderLevelThumbnail(thumbRef.current, previewLevel);
+    }
+  }, [previewLevel]);
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`group relative flex w-[285px] shrink-0 snap-center flex-col overflow-hidden rounded-3xl border bg-gradient-to-br text-left transition duration-300 hover:-translate-y-1 hover:shadow-[0_22px_56px_rgba(0,0,0,0.58)] sm:w-[320px] ${chapter.gradient}`}
+      style={{
+        borderColor: chapter.border,
+        boxShadow: '0 14px 36px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)',
+      }}
+    >
+      {/* Top Preview Banner */}
+      <div className="relative h-40 w-full overflow-hidden bg-[#070914]">
+        {previewLevel && (
+          <canvas
+            ref={thumbRef}
+            width={360}
+            height={200}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0E1D] via-[#0B0E1D]/30 to-transparent" />
+        <div className="absolute top-3 left-3 flex items-center gap-1.5">
+          <span
+            className="rounded-full border px-2.5 py-0.5 text-[10px] font-mono-tech font-bold uppercase tracking-[0.2em] backdrop-blur-md"
+            style={{
+              borderColor: chapter.border,
+              color: chapter.accent,
+              backgroundColor: 'rgba(7, 10, 22, 0.72)',
+            }}
+          >
+            {chapter.numeral}
+          </span>
+          {isPreview && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/40 bg-[#070A16]/75 px-2 py-0.5 text-[9px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166] backdrop-blur-md">
+              <Sparkles className="h-2.5 w-2.5" />
+              New
+            </span>
+          )}
+        </div>
+        <div
+          className="absolute right-3 bottom-3 flex h-10 w-10 items-center justify-center rounded-full shadow-lg transition group-hover:scale-110"
+          style={{ backgroundColor: chapter.accent, color: '#0B0E1D' }}
+        >
+          <Play className="ml-0.5 h-4 w-4 fill-current" />
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+        <div>
+          <h2 className="font-display text-xl font-bold tracking-[0.1em] text-[#FFF7DF]">
+            {chapter.title}
+          </h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#FFF3D6]/62">
+            {chapter.tagline}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-mono-tech">
+            <span className="text-[#FFF3D6]/55">
+              {isPreview ? '1 Playable · 3 Soon' : `${clearedCount}/${totalCount} Cleared`}
+            </span>
+            <span style={{ color: chapter.accent }} className="font-bold">
+              Open →
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${pct}%`, backgroundColor: chapter.accent }}
+            />
+          </div>
+        </div>
+      </div>
+    </button>
+  );
+}
 
 export function LevelSelect({
   campaignLevels,
@@ -331,6 +447,16 @@ export function LevelSelect({
   const [theme, setTheme] = useState<GeneratorTheme>('mixed');
   const [worldSize, setWorldSize] = useState<'compact' | 'scrolling'>('scrolling');
   const [seed, setSeed] = useState('');
+  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+
+  const activeChapter = activeChapterId
+    ? CAMPAIGN_CHAPTERS.find((c) => c.id === activeChapterId) ?? null
+    : null;
+
+  const scrollCarousel = (dir: -1 | 1) => {
+    carouselRef.current?.scrollBy({ left: dir * 340, behavior: 'smooth' });
+  };
 
   return (
     <div className="relative flex h-full w-full flex-col bg-gradient-to-b from-[#0C1026] via-[#13162D] to-[#1B1325] text-[#FFF3D6]">
@@ -452,143 +578,151 @@ export function LevelSelect({
             </div>
           </section>
 
-          {/* Campaign Chapters — Big themed cards with progress & Chapter V Coming Soon teaser */}
-          <div className="space-y-6">
-            {CAMPAIGN_CHAPTERS.map((chapter) => {
-              const slice = campaignLevels.slice(chapter.startIndex, chapter.endIndex);
-              if (slice.length === 0) return null;
-              const clearedCount = slice.filter((l) => records[l.id]?.completed).length;
-              const pct = Math.round((clearedCount / slice.length) * 100);
+          {/* Campaign Chapters — Horizontal Carousel → Click any chapter to open its levels */}
+          {activeChapter ? (
+            <section
+              className={`relative overflow-hidden rounded-3xl border bg-gradient-to-br p-4 shadow-2xl sm:p-6 ${activeChapter.gradient}`}
+              style={{
+                borderColor: activeChapter.border,
+                boxShadow:
+                  '0 18px 48px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)',
+              }}
+            >
+              <div
+                className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full blur-3xl"
+                style={{ backgroundColor: activeChapter.glow }}
+              />
 
-              return (
-                <section
-                  key={chapter.id}
-                  className={`relative overflow-hidden rounded-3xl border bg-gradient-to-br p-4 shadow-2xl sm:p-6 ${chapter.gradient}`}
-                  style={{
-                    borderColor: chapter.border,
-                    boxShadow: `0 18px 48px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06)`,
-                  }}
-                >
-                  <div
-                    className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full blur-3xl"
-                    style={{ backgroundColor: chapter.glow }}
-                  />
-
-                  <div className="relative mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
-                    <div>
-                      <div
-                        className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.28em]"
-                        style={{ color: chapter.accent }}
-                      >
-                        {chapter.numeral}
-                      </div>
-                      <h2 className="mt-1 font-display text-xl font-bold tracking-[0.1em] text-[#FFF7DF] sm:text-2xl">
-                        {chapter.title}
-                      </h2>
-                      <p className="mt-1 max-w-xl text-xs text-[#FFF3D6]/60">
-                        {chapter.tagline}
-                      </p>
-                    </div>
-
-                    <div className="flex min-w-[140px] flex-col items-end gap-1.5">
-                      <span
-                        className="rounded-full border px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider"
-                        style={{
-                          borderColor: chapter.border,
-                          color: chapter.accent,
-                          backgroundColor: 'rgba(7, 10, 22, 0.55)',
-                        }}
-                      >
-                        {clearedCount}/{slice.length} Cleared
-                      </span>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: chapter.accent,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {slice.map((lvl, localIdx) => {
-                      const globalIdx = chapter.startIndex + localIdx;
-                      return (
-                        <LevelCard
-                          key={lvl.id}
-                          level={lvl}
-                          index={globalIdx}
-                          record={records[lvl.id]}
-                          unlockedTracks={unlockedTracks}
-                          onPlay={() => onPlayLevel(lvl, globalIdx)}
-                        />
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
-
-            {/* Chapter V — Playable Underground Preview + Coming Soon Teaser */}
-            <section className="relative overflow-hidden rounded-3xl border border-dashed border-[#38F2E6]/35 bg-gradient-to-br from-[#0A1424]/95 via-[#0E1124]/95 to-[#170F22]/95 p-5 shadow-2xl sm:p-7">
-              <div className="pointer-events-none absolute -top-20 -left-20 h-56 w-56 rounded-full bg-[#38F2E6]/8 blur-3xl" />
-              <div className="pointer-events-none absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-[#C4B5FD]/8 blur-3xl" />
-
-              <div className="relative flex flex-col items-start justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
+              <div className="relative mb-5 flex flex-wrap items-end justify-between gap-3 border-b border-white/10 pb-4">
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38F2E6]/40 bg-[#38F2E6]/12 px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-[0.22em] text-[#38F2E6]">
-                      <Sparkles className="h-3 w-3" />
-                      Chapter V · Underground Preview
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/30 bg-[#FFD166]/10 px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166]">
-                      <Lock className="h-3 w-3" />
-                      More Coming Soon
-                    </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveChapterId(null)}
+                    className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-semibold text-[#FFF3D6]/85 transition hover:border-white/30 hover:bg-white/10"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    All Chapters
+                  </button>
+                  <div
+                    className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.28em]"
+                    style={{ color: activeChapter.accent }}
+                  >
+                    {activeChapter.numeral}
                   </div>
-                  <h2 className="font-display text-2xl font-bold tracking-[0.12em] text-[#FFF7DF] sm:text-3xl">
-                    The Hollow Underworld
+                  <h2 className="font-display text-2xl font-bold tracking-[0.1em] text-[#FFF7DF]">
+                    {activeChapter.title}
                   </h2>
-                  <p className="max-w-2xl text-xs leading-relaxed text-[#FFF3D6]/65 sm:text-sm">
-                    Drop below the ruins into our first <span className="font-semibold text-[#38F2E6]">26-row subterranean cavern</span> with vertical drop shafts, hidden tunnels, and a deep Oasis basin. Full chapter &amp; <span className="font-semibold text-[#FFD166]">Tide Leviathan</span> boss coming next!
-                  </p>
+                  <p className="max-w-xl text-xs text-[#FFF3D6]/60">{activeChapter.tagline}</p>
                 </div>
               </div>
 
-              <div className="relative mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {campaignLevels[16] && (
-                  <LevelCard
-                    level={campaignLevels[16]}
-                    index={16}
-                    record={records[campaignLevels[16].id]}
-                    unlockedTracks={unlockedTracks}
-                    onPlay={() => onPlayLevel(campaignLevels[16], 16)}
-                  />
-                )}
-                {['18 · Sunken Catacombs', '19 · Abyssal Vault', '20 · Tide Leviathan'].map(
-                  (label) => (
-                    <div
-                      key={label}
-                      className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center"
-                    >
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#38F2E6]/70">
-                        <Lock className="h-4 w-4" />
+              <div className="relative grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {campaignLevels
+                  .slice(activeChapter.startIndex, activeChapter.endIndex)
+                  .map((lvl, localIdx) => {
+                    const globalIdx = activeChapter.startIndex + localIdx;
+                    return (
+                      <LevelCard
+                        key={lvl.id}
+                        level={lvl}
+                        index={globalIdx}
+                        record={records[lvl.id]}
+                        unlockedTracks={unlockedTracks}
+                        onPlay={() => onPlayLevel(lvl, globalIdx)}
+                      />
+                    );
+                  })}
+
+                {activeChapter.id === 'ch-5' &&
+                  ['18 · Sunken Catacombs', '19 · Abyssal Vault', '20 · Tide Leviathan'].map(
+                    (label) => (
+                      <div
+                        key={label}
+                        className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center"
+                      >
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#38F2E6]/70">
+                          <Lock className="h-4 w-4" />
+                        </div>
+                        <div className="font-display text-xs font-bold tracking-[0.12em] text-[#FFF3D6]/70">
+                          {label}
+                        </div>
+                        <div className="text-[10px] font-mono-tech uppercase tracking-wider text-[#FFF3D6]/40">
+                          Coming Soon
+                        </div>
                       </div>
-                      <div className="font-display text-xs font-bold tracking-[0.12em] text-[#FFF3D6]/70">
-                        {label}
-                      </div>
-                      <div className="text-[10px] font-mono-tech uppercase tracking-wider text-[#FFF3D6]/40">
-                        Coming Soon
-                      </div>
-                    </div>
-                  )
-                )}
+                    )
+                  )}
               </div>
             </section>
-          </div>
+          ) : (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-mono-tech font-bold uppercase tracking-[0.22em] text-[#FFD166]">
+                    Campaign Chapters
+                  </div>
+                  <p className="text-[11px] text-[#FFF3D6]/50">
+                    Swipe or click a chapter card to view its trials
+                  </p>
+                </div>
+                <div className="hidden items-center gap-2 sm:flex">
+                  <button
+                    type="button"
+                    onClick={() => scrollCarousel(-1)}
+                    aria-label="Scroll chapters left"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollCarousel(1)}
+                    aria-label="Scroll chapters right"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={carouselRef}
+                className="solstice-scroll flex gap-5 overflow-x-auto snap-x snap-mandatory pt-1 pb-4"
+              >
+                {CAMPAIGN_CHAPTERS.map((chapter) => {
+                  const slice = campaignLevels.slice(chapter.startIndex, chapter.endIndex);
+                  const clearedCount = slice.filter((l) => records[l.id]?.completed).length;
+                  return (
+                    <ChapterPosterCard
+                      key={chapter.id}
+                      chapter={chapter}
+                      previewLevel={slice[0]}
+                      clearedCount={clearedCount}
+                      totalCount={chapter.id === 'ch-5' ? 4 : slice.length}
+                      isPreview={chapter.id === 'ch-5'}
+                      onSelect={() => setActiveChapterId(chapter.id)}
+                    />
+                  );
+                })}
+
+                {/* Locked Mystery Future Chapter */}
+                <div className="flex w-[260px] shrink-0 snap-center flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center sm:w-[290px]">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/5 text-[#C4B5FD]/70">
+                    <Lock className="h-6 w-6" />
+                  </div>
+                  <div className="text-[10px] font-mono-tech font-bold uppercase tracking-[0.26em] text-[#C4B5FD]/70">
+                    Chapter VI
+                  </div>
+                  <h3 className="font-display text-lg font-bold tracking-[0.12em] text-[#FFF3D6]/65">
+                    Coming Soon
+                  </h3>
+                  <p className="text-xs text-[#FFF3D6]/45">
+                    Beyond the Hollow Underworld, a new sky awaits…
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
 
           <section>
             <div className="mb-3 flex items-center justify-between">
