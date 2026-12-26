@@ -142,6 +142,16 @@ export const STORY_NPCS: StoryNpcDef[] = [
     offsetCols: -1.3,
     line: 'Before you stands the Eclipse Sovereign. Harmonize the broken sky.',
   },
+  // Chapter V — The Hollow Underworld (Preview)
+  {
+    levelId: 'level-17',
+    kind: 'scholar',
+    name: 'Cavern Scholar',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    chapter: 'CHAPTER V · UNDERWORLD',
+    line: 'Below the ruins sleep forgotten tunnels. Drop deep—secrets wait underground.',
+  },
 ];
 
 export function getNpcsForLevel(levelId: string): StoryNpcDef[] {

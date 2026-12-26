@@ -140,9 +140,15 @@ export class GameSimulation {
   public twoPlayerMode: 'off' | 'coop' | 'versus' = 'off';
   public player2: PlayerState | null = null;
   public winner: 1 | 2 | null = null;
-  public bossFireTimer = 2.2;
+  public bossFireTimer = 2.0;
   public bossX = 480;
   public bossY = 120;
+  public bossHp = 6;
+  public bossMaxHp = 6;
+  public bossInvulnTimer = 0;
+  public bossHitFlash = 0;
+  public bossDefeated = false;
+  public bossAttackIndex = 0;
   public unlockedTracks: string[] = ['dawn-sanctum'];
   public fps = 60;
   public gamepadConnected = false;
@@ -261,6 +267,13 @@ export class GameSimulation {
     );
     this.relicToast = null;
     this.relicToastTimer = 0;
+    this.bossHp = 6;
+    this.bossMaxHp = 6;
+    this.bossInvulnTimer = 0;
+    this.bossHitFlash = 0;
+    this.bossDefeated = false;
+    this.bossFireTimer = 1.9;
+    this.bossAttackIndex = 0;
 
     for (let r = 0; r < level.rows; r++) {
       for (let c = 0; c < level.cols; c++) {
@@ -594,32 +607,77 @@ export class GameSimulation {
       }
     }
 
-    // Eclipse Sovereign interactive boss attacks in Level 16!
-    if (this.level.id === 'level-16' && !this.player.dead) {
-      this.bossX = Math.max(180, Math.min(this.level.cols * 32 - 180, this.player.x + 170 + Math.sin(this.time * 0.7) * 90));
-      this.bossY = 112 + Math.sin(this.time * 1.45) * 26;
-      this.bossFireTimer -= dt;
-      if (this.bossFireTimer <= 0) {
-        this.bossFireTimer = 2.4;
-        const pcx = this.player.x + this.player.w / 2;
-        const pcy = this.player.y + this.player.h / 2;
-        const dx = pcx - this.bossX;
-        const dy = pcy - this.bossY;
-        const dist = Math.hypot(dx, dy) || 1;
-        const speed = 220;
-        if (dist < 620) {
-          this.projectiles.push({
-            x: this.bossX,
-            y: this.bossY,
-            vx: (dx / dist) * speed,
-            vy: (dy / dist) * speed,
-            radius: 7,
-            kind: this.realityRef.value,
-            life: 0,
-            maxLife: 3.0,
-          });
-          this.soundHooks.onTurretFire?.();
-          this.addShake(2.2, -dx / dist, -dy / dist);
+    // Eclipse Sovereign multi-phase boss fight in Level 16!
+    if (this.level.id === 'level-16' && !this.player.dead && !this.bossDefeated) {
+      const phase = this.bossHp <= 2 ? 3 : this.bossHp <= 4 ? 2 : 1;
+      const hoverSpeed = phase === 3 ? 1.25 : phase === 2 ? 0.95 : 0.7;
+      const dipY = Math.sin(this.time * 1.45 * (1 + (phase - 1) * 0.25)) * (phase === 3 ? 42 : 28);
+      this.bossX = Math.max(
+        180,
+        Math.min(this.level.cols * 32 - 180, this.player.x + 150 + Math.sin(this.time * hoverSpeed) * 110)
+      );
+      this.bossY = 118 + dipY;
+
+      if (this.bossInvulnTimer > 0) this.bossInvulnTimer -= dt;
+      if (this.bossHitFlash > 0) this.bossHitFlash -= dt;
+
+      // Counterplay: dash-strike or stomp the Sovereign core to deal damage!
+      const pcx = this.player.x + this.player.w / 2;
+      const pcy = this.player.y + this.player.h / 2;
+      const bossDist = Math.hypot(pcx - this.bossX, pcy - this.bossY);
+      const isStriking = this.player.dashTimer > 0 || this.player.vy > 80;
+      if (bossDist < 42 && this.bossInvulnTimer <= 0 && isStriking) {
+        this.bossHp = Math.max(0, this.bossHp - 1);
+        this.bossInvulnTimer = 0.9;
+        this.bossHitFlash = 0.35;
+        this.player.vy = -420;
+        this.player.dashAvailable = true;
+        this.addShake(6, 0, -1);
+        this.particles.emitPhaseShiftBurst(this.bossX, this.bossY, this.realityRef.value);
+        this.soundHooks.onBounce?.();
+        if (this.bossHp <= 0) {
+          this.bossDefeated = true;
+          this.projectiles = [];
+          this.addShake(10, 0, 1);
+          this.particles.emitDeathShatter(this.bossX, this.bossY, this.realityRef.value);
+          this.soundHooks.onComplete?.();
+        }
+      }
+
+      if (!this.bossDefeated) {
+        this.bossFireTimer -= dt;
+        if (this.bossFireTimer <= 0) {
+          this.bossAttackIndex += 1;
+          this.bossFireTimer = phase === 3 ? 1.65 : phase === 2 ? 2.0 : 2.25;
+          const dx = pcx - this.bossX;
+          const dy = pcy - this.bossY;
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist < 680) {
+            const baseAngle = Math.atan2(dy, dx);
+            const speed = phase === 3 ? 250 : phase === 2 ? 235 : 215;
+            const angles =
+              phase === 1
+                ? [baseAngle]
+                : phase === 2
+                ? [baseAngle - 0.24, baseAngle, baseAngle + 0.24]
+                : this.bossAttackIndex % 2 === 0
+                ? [baseAngle - 0.44, baseAngle - 0.22, baseAngle, baseAngle + 0.22, baseAngle + 0.44]
+                : [baseAngle - 0.14, baseAngle + 0.14];
+            for (const ang of angles) {
+              this.projectiles.push({
+                x: this.bossX,
+                y: this.bossY,
+                vx: Math.cos(ang) * speed,
+                vy: Math.sin(ang) * speed,
+                radius: phase === 3 ? 7.5 : 7,
+                kind: this.realityRef.value,
+                life: 0,
+                maxLife: 3.1,
+              });
+            }
+            this.soundHooks.onTurretFire?.();
+            this.addShake(2.6, -dx / dist, -dy / dist);
+          }
         }
       }
     }

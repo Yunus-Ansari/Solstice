@@ -532,37 +532,60 @@ export function LevelSelect({
               );
             })}
 
-            {/* Chapter V — Suspenseful Coming Soon Teaser Card */}
-            <section className="relative overflow-hidden rounded-3xl border border-dashed border-[#38F2E6]/35 bg-gradient-to-br from-[#0A1424]/95 via-[#0E1124]/95 to-[#170F22]/95 p-6 shadow-2xl sm:p-8">
+            {/* Chapter V — Playable Underground Preview + Coming Soon Teaser */}
+            <section className="relative overflow-hidden rounded-3xl border border-dashed border-[#38F2E6]/35 bg-gradient-to-br from-[#0A1424]/95 via-[#0E1124]/95 to-[#170F22]/95 p-5 shadow-2xl sm:p-7">
               <div className="pointer-events-none absolute -top-20 -left-20 h-56 w-56 rounded-full bg-[#38F2E6]/8 blur-3xl" />
               <div className="pointer-events-none absolute -bottom-24 -right-24 h-64 w-64 rounded-full bg-[#C4B5FD]/8 blur-3xl" />
 
-              <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
-                <div className="space-y-2">
+              <div className="relative flex flex-col items-start justify-between gap-4 border-b border-white/10 pb-4 sm:flex-row sm:items-center">
+                <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-[#38F2E6]/40 bg-[#38F2E6]/12 px-3 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-[0.22em] text-[#38F2E6]">
-                      <Lock className="h-3 w-3" />
-                      Chapter V · Coming Soon
+                      <Sparkles className="h-3 w-3" />
+                      Chapter V · Underground Preview
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full border border-[#FFD166]/30 bg-[#FFD166]/10 px-2.5 py-1 text-[10px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166]">
-                      <Sparkles className="h-3 w-3" />
-                      Underworld Update
+                      <Lock className="h-3 w-3" />
+                      More Coming Soon
                     </span>
                   </div>
                   <h2 className="font-display text-2xl font-bold tracking-[0.12em] text-[#FFF7DF] sm:text-3xl">
                     The Hollow Underworld
                   </h2>
                   <p className="max-w-2xl text-xs leading-relaxed text-[#FFF3D6]/65 sm:text-sm">
-                    Descend beneath the desert ruins into multi-layered subterranean caverns,
-                    hidden tunnels, breakable floors, secret relic vaults, and a new multi-phase
-                    <span className="font-semibold text-[#38F2E6]"> Tide Leviathan</span> boss fight.
+                    Drop below the ruins into our first <span className="font-semibold text-[#38F2E6]">26-row subterranean cavern</span> with vertical drop shafts, hidden tunnels, and a deep Oasis basin. Full chapter &amp; <span className="font-semibold text-[#FFD166]">Tide Leviathan</span> boss coming next!
                   </p>
                 </div>
+              </div>
 
-                <div className="flex shrink-0 items-center gap-2.5 rounded-2xl border border-white/10 bg-[#070A16]/75 px-4 py-3 text-xs font-mono-tech text-[#FFF3D6]/60">
-                  <Lock className="h-4 w-4 text-[#38F2E6]/75" />
-                  <span>Sealed Until Next Act</span>
-                </div>
+              <div className="relative mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {campaignLevels[16] && (
+                  <LevelCard
+                    level={campaignLevels[16]}
+                    index={16}
+                    record={records[campaignLevels[16].id]}
+                    unlockedTracks={unlockedTracks}
+                    onPlay={() => onPlayLevel(campaignLevels[16], 16)}
+                  />
+                )}
+                {['18 · Sunken Catacombs', '19 · Abyssal Vault', '20 · Tide Leviathan'].map(
+                  (label) => (
+                    <div
+                      key={label}
+                      className="flex min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-center"
+                    >
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#38F2E6]/70">
+                        <Lock className="h-4 w-4" />
+                      </div>
+                      <div className="font-display text-xs font-bold tracking-[0.12em] text-[#FFF3D6]/70">
+                        {label}
+                      </div>
+                      <div className="text-[10px] font-mono-tech uppercase tracking-wider text-[#FFF3D6]/40">
+                        Coming Soon
+                      </div>
+                    </div>
+                  )
+                )}
               </div>
             </section>
           </div>

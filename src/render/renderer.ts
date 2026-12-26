@@ -393,17 +393,31 @@ export class SolsticeRenderer {
       drawEnemies(ctx, sim.enemies, sim.projectiles, reality, time);
     }
 
-    // Eclipse Sovereign interactive boss (Level 16) — multi-layered menacing silhouette with firing telegraph!
-    if (level.id === 'level-16') {
+    // Eclipse Sovereign interactive boss (Level 16) — multi-phase armored core with hit-flash & HP bar!
+    if (level.id === 'level-16' && !sim.bossDefeated) {
       const bx = sim.bossX;
       const by = sim.bossY;
       const charging = sim.bossFireTimer < 0.6;
       const chargeT = charging ? 1 - sim.bossFireTimer / 0.6 : 0;
-      const accent = reality === 'solar' ? '#FF7B2F' : '#38F2E6';
-      const gold = reality === 'solar' ? '#FFD166' : '#A5F3FC';
+      const phase = sim.bossHp <= 2 ? 3 : sim.bossHp <= 4 ? 2 : 1;
+      const accent = sim.bossHitFlash > 0 ? '#FFFFFF' : phase === 3 ? '#FB7185' : reality === 'solar' ? '#FF7B2F' : '#38F2E6';
+      const gold = sim.bossHitFlash > 0 ? '#FFFFFF' : reality === 'solar' ? '#FFD166' : '#A5F3FC';
 
       ctx.save();
       ctx.translate(bx, by);
+
+      // Subtle vulnerability ring reminding players they can Dash / Stomp the core
+      if (sim.bossInvulnTimer <= 0) {
+        ctx.save();
+        ctx.strokeStyle = gold;
+        ctx.globalAlpha = 0.28 + 0.18 * Math.sin(time * 5);
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 38 + Math.sin(time * 3) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Sweeping shadowy eclipse wing tendrils
       ctx.fillStyle = reality === 'solar' ? '#2A1018' : '#0B162C';
@@ -448,7 +462,7 @@ export class SolsticeRenderer {
       ctx.restore();
 
       // Inner obsidian sovereign armored shell
-      ctx.fillStyle = '#090915';
+      ctx.fillStyle = sim.bossHitFlash > 0 ? '#FFF3D6' : '#090915';
       ctx.beginPath();
       ctx.arc(0, 0, 24, 0, Math.PI * 2);
       ctx.fill();
@@ -470,6 +484,8 @@ export class SolsticeRenderer {
 
       ctx.restore();
     }
+
+    // Draw crisp screen-space Boss HP Bar in Level 16 (outside world camera transform)
 
     // Personal-best Ghost Replay silhouette racing beside the player
     const ghost = sim.getGhostPose();
@@ -501,6 +517,64 @@ export class SolsticeRenderer {
     }
     this.drawParticles(ctx, sim);
     ctx.restore();
+
+    // Screen-space Boss HP Bar in Level 16 (crisp, centered, desktop & mobile safe)
+    if (level.id === 'level-16' && !sim.bossDefeated) {
+      const phase = sim.bossHp <= 2 ? 3 : sim.bossHp <= 4 ? 2 : 1;
+      const barW = 280;
+      const barH = 10;
+      const bx = (INTERNAL_WIDTH - barW) / 2;
+      const by = 48;
+      const hpPct = Math.max(0, Math.min(1, sim.bossHp / sim.bossMaxHp));
+
+      ctx.save();
+      // Glass pill backing
+      ctx.fillStyle = 'rgba(7, 10, 22, 0.82)';
+      ctx.strokeStyle = phase === 3 ? 'rgba(251, 113, 133, 0.55)' : 'rgba(255, 209, 102, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx - 14, by - 20, barW + 28, 42, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 9.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFF3D6';
+      ctx.fillText('ECLIPSE SOVEREIGN', bx, by - 6);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = phase === 3 ? '#FB7185' : '#FFD166';
+      ctx.fillText(`PHASE ${phase === 3 ? 'III' : phase === 2 ? 'II' : 'I'}`, bx + barW, by - 6);
+
+      // Bar track
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, barW, barH, 99);
+      ctx.fill();
+
+      // Bar fill
+      if (hpPct > 0) {
+        const grad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+        if (phase === 3) {
+          grad.addColorStop(0, '#FB7185');
+          grad.addColorStop(1, '#FFD166');
+        } else {
+          grad.addColorStop(0, '#FFD166');
+          grad.addColorStop(1, '#38F2E6');
+        }
+        ctx.fillStyle = sim.bossHitFlash > 0 ? '#FFFFFF' : grad;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, Math.max(8, barW * hpPct), barH, 99);
+        ctx.fill();
+      }
+
+      // Micro-hint
+      ctx.font = '600 8px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255, 243, 214, 0.55)';
+      ctx.fillText('DASH OR STOMP CORE', INTERNAL_WIDTH / 2, by + barH + 10);
+      ctx.restore();
+    }
   }
 
   private drawAmbientMotes(

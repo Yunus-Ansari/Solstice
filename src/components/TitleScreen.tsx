@@ -331,7 +331,7 @@ export function TitleScreen({
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:mt-8 sm:gap-3 [@media(max-height:460px)]:mt-4">
           <button
             onClick={onPlay}
-            className="group flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#FFD166] to-[#E6A94B] px-7 py-3 text-sm font-bold uppercase tracking-[0.18em] text-[#1D1214] shadow-[0_0_32px_rgba(255,209,102,0.45)] transition hover:scale-105 hover:brightness-110 active:scale-95"
+            className="group flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#FFD166] via-[#F6BE54] to-[#E6A94B] px-8 py-3 text-sm font-extrabold uppercase tracking-[0.18em] text-[#1D1214] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_10px_32px_rgba(255,209,102,0.4)] transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
           >
             <Play className="h-4 w-4 fill-current" />
             Play
