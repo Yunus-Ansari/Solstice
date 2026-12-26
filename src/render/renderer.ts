@@ -7,6 +7,11 @@ import {
 import type { GameSimulation } from '../engine/simulation';
 import type { LevelData, Reality, ShardCoord } from '../engine/types';
 import { getStyleById } from '../storage/cosmetics';
+import {
+  GRAPHICS_PRESETS,
+  loadGraphicsPreset,
+  type GraphicsPreset,
+} from '../storage/graphicsConfig';
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
 import { drawLevelNpcs } from './npcRenderer';
@@ -28,6 +33,7 @@ export class SolsticeRenderer {
   private toBuffer: HTMLCanvasElement;
   private toCtx: CanvasRenderingContext2D;
   private scale = 1;
+  private graphicsPreset: GraphicsPreset = loadGraphicsPreset();
   private mobileFocusX = INTERNAL_WIDTH / 2;
   private mobileFocusY = INTERNAL_HEIGHT / 2;
   private mobileLookAheadX = 0;
@@ -51,17 +57,23 @@ export class SolsticeRenderer {
     this.resize();
   }
 
+  private computeDesiredScale(cssWidth: number): number {
+    const cfg = GRAPHICS_PRESETS[this.graphicsPreset];
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+    return Math.max(1, Math.min(cfg.maxScale, (cssWidth / INTERNAL_WIDTH) * dpr));
+  }
+
+  public setGraphicsPreset(preset: GraphicsPreset): void {
+    if (this.graphicsPreset === preset) return;
+    this.graphicsPreset = preset;
+    this.resize();
+  }
+
   public resize(): void {
     const rect = this.canvas.getBoundingClientRect();
     const cssWidth = rect.width > 0 ? rect.width : window.innerWidth || INTERNAL_WIDTH;
-    const isMobileLike =
-      window.innerWidth < 900 ||
-      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-    const dpr = Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.25 : 2);
-    // Keep PC razor-sharp (up to 2.5x) while capping mobile fill-rate (1.25x) for silky 60 FPS!
-    this.scale = isMobileLike
-      ? Math.max(1, Math.min(1.25, (cssWidth / INTERNAL_WIDTH) * dpr))
-      : Math.max(1, Math.min(2.5, (cssWidth / INTERNAL_WIDTH) * dpr));
+    const cfg = GRAPHICS_PRESETS[this.graphicsPreset];
+    this.scale = this.computeDesiredScale(cssWidth);
     const targetW = Math.round(INTERNAL_WIDTH * this.scale);
     const targetH = Math.round(INTERNAL_HEIGHT * this.scale);
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
@@ -72,8 +84,8 @@ export class SolsticeRenderer {
       this.toBuffer.width = targetW;
       this.toBuffer.height = targetH;
     }
-    this.ctx.imageSmoothingEnabled = true;
-    this.ctx.imageSmoothingQuality = 'high';
+    this.ctx.imageSmoothingEnabled = this.graphicsPreset !== 'low';
+    this.ctx.imageSmoothingQuality = cfg.smoothingQuality;
   }
 
   public render(sim: GameSimulation): void {
@@ -81,10 +93,7 @@ export class SolsticeRenderer {
     if (!sim.shockwave.active) {
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width > 0) {
-        const desiredScale = Math.max(
-          1,
-          Math.min(2.5, (rect.width / INTERNAL_WIDTH) * Math.min(window.devicePixelRatio || 1, 2))
-        );
+        const desiredScale = this.computeDesiredScale(rect.width);
         if (Math.abs(desiredScale - this.scale) > 0.12) {
           this.resize();
         }
@@ -510,34 +519,40 @@ export class SolsticeRenderer {
     }
 
     // Dynamic atmospheric weather (golden sand gusts in Solar, drifting aurora snow in Eclipse!)
-    if (sim.reality === 'solar') {
-      ctx.strokeStyle = 'rgba(255, 224, 150, 0.22)';
-      ctx.lineWidth = 1.2;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 10; i++) {
-        const wx = ((sim.time * (145 + (i % 4) * 38) + i * 137) % (INTERNAL_WIDTH + 120)) - 60;
-        const wy = ((i * 59 + Math.sin(sim.time * 1.1 + i) * 18) % INTERNAL_HEIGHT + INTERNAL_HEIGHT) % INTERNAL_HEIGHT;
-        const len = 26 + (i % 3) * 16;
-        ctx.globalAlpha = 0.14 + 0.1 * Math.sin(sim.time * 2 + i);
-        ctx.beginPath();
-        ctx.moveTo(wx, wy);
-        ctx.lineTo(wx + len, wy + 2.5);
-        ctx.stroke();
-      }
-    } else {
-      ctx.fillStyle = 'rgba(186, 250, 255, 0.65)';
-      for (let i = 0; i < 20; i++) {
-        const sx =
-          ((i * 83 - sim.time * (14 + (i % 3) * 7) + Math.sin(sim.time * 1.3 + i) * 16) %
-            INTERNAL_WIDTH +
-            INTERNAL_WIDTH) %
-          INTERNAL_WIDTH;
-        const sy = (sim.time * (28 + (i % 4) * 12) + i * 67) % INTERNAL_HEIGHT;
-        const r = 0.9 + (i % 3) * 0.55;
-        ctx.globalAlpha = 0.28 + 0.32 * Math.abs(Math.sin(sim.time * 1.9 + i));
-        ctx.beginPath();
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-        ctx.fill();
+    // Scaled by active Graphics Preset (0 = off on Low for cooler phones!)
+    const weatherDensity = GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity;
+    if (weatherDensity > 0) {
+      if (sim.reality === 'solar') {
+        const count = Math.round(10 * weatherDensity);
+        ctx.strokeStyle = 'rgba(255, 224, 150, 0.22)';
+        ctx.lineWidth = 1.2;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < count; i++) {
+          const wx = ((sim.time * (145 + (i % 4) * 38) + i * 137) % (INTERNAL_WIDTH + 120)) - 60;
+          const wy = ((i * 59 + Math.sin(sim.time * 1.1 + i) * 18) % INTERNAL_HEIGHT + INTERNAL_HEIGHT) % INTERNAL_HEIGHT;
+          const len = 26 + (i % 3) * 16;
+          ctx.globalAlpha = 0.14 + 0.1 * Math.sin(sim.time * 2 + i);
+          ctx.beginPath();
+          ctx.moveTo(wx, wy);
+          ctx.lineTo(wx + len, wy + 2.5);
+          ctx.stroke();
+        }
+      } else {
+        const count = Math.round(20 * weatherDensity);
+        ctx.fillStyle = 'rgba(186, 250, 255, 0.65)';
+        for (let i = 0; i < count; i++) {
+          const sx =
+            ((i * 83 - sim.time * (14 + (i % 3) * 7) + Math.sin(sim.time * 1.3 + i) * 16) %
+              INTERNAL_WIDTH +
+              INTERNAL_WIDTH) %
+            INTERNAL_WIDTH;
+          const sy = (sim.time * (28 + (i % 4) * 12) + i * 67) % INTERNAL_HEIGHT;
+          const r = 0.9 + (i % 3) * 0.55;
+          ctx.globalAlpha = 0.28 + 0.32 * Math.abs(Math.sin(sim.time * 1.9 + i));
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
     ctx.restore();

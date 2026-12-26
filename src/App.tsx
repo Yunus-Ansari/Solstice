@@ -56,6 +56,12 @@ import {
   type CompanionPet,
 } from './storage/cosmetics';
 import {
+  loadGraphicsPreset,
+  nextGraphicsPreset,
+  saveGraphicsPreset,
+  type GraphicsPreset,
+} from './storage/graphicsConfig';
+import {
   applyFullLocalSave,
   deleteCustomLevel,
   exportFullLocalSave,
@@ -89,6 +95,9 @@ export default function App() {
   const [activePetId, setActivePetId] = useState<CompanionPet['id']>(() => loadActivePetId());
   const [touchPref, setTouchPref] = useState<'auto' | 'on' | 'off'>(() =>
     loadTouchControlsPreference()
+  );
+  const [graphicsPreset, setGraphicsPreset] = useState<GraphicsPreset>(() =>
+    loadGraphicsPreset()
   );
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
     typeof window !== 'undefined'
@@ -161,6 +170,7 @@ export default function App() {
   }>({ difficulty: 'balanced', theme: 'mixed', size: 'scrolling' });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<SolsticeRenderer | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
   const audioRef = useRef<AudioEngine | null>(null);
   const inputRef = useRef<InputManager | null>(null);
@@ -348,6 +358,15 @@ export default function App() {
     });
   }, []);
 
+  const handleCycleGraphicsPreset = useCallback(() => {
+    setGraphicsPreset((prev) => {
+      const next = nextGraphicsPreset(prev);
+      saveGraphicsPreset(next);
+      rendererRef.current?.setGraphicsPreset(next);
+      return next;
+    });
+  }, []);
+
   // Detect touch interaction lazily in case a hybrid laptop/tablet uses touch later
   useEffect(() => {
     const onFirstTouch = () => setIsTouchDevice(true);
@@ -435,6 +454,8 @@ export default function App() {
 
     const audio = getAudio();
     const renderer = new SolsticeRenderer(canvas);
+    rendererRef.current = renderer;
+    renderer.setGraphicsPreset(loadGraphicsPreset());
 
     const sim = new GameSimulation(CAMPAIGN_LEVELS[0], {
       initialMode: 'title',
@@ -951,6 +972,8 @@ export default function App() {
               fromEditor={snap.fromEditor}
               randomSeed={snap.isRandom ? snap.randomSeed : undefined}
               touchPref={touchPref}
+              graphicsPreset={graphicsPreset}
+              onCycleGraphicsPreset={handleCycleGraphicsPreset}
               onCycleTouchPref={handleCycleTouchPref}
               onResume={handleResume}
               onRestart={handleRestart}

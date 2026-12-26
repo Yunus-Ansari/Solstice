@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import type { GraphicsPreset } from '../storage/graphicsConfig';
 
 interface PauseOverlayProps {
   levelName: string;
@@ -7,6 +8,8 @@ interface PauseOverlayProps {
   fromEditor: boolean;
   randomSeed?: string;
   touchPref: 'auto' | 'on' | 'off';
+  graphicsPreset?: GraphicsPreset;
+  onCycleGraphicsPreset?: () => void;
   onCycleTouchPref: () => void;
   onResume: () => void;
   onRestart: () => void;
@@ -27,6 +30,8 @@ export function PauseOverlay({
   fromEditor,
   randomSeed,
   touchPref,
+  graphicsPreset,
+  onCycleGraphicsPreset,
   onCycleTouchPref,
   onResume,
   onRestart,
@@ -144,6 +149,16 @@ export function PauseOverlay({
               Touch: {touchPref.toUpperCase()}
             </button>
           </div>
+
+          {graphicsPreset && onCycleGraphicsPreset && (
+            <button
+              onClick={onCycleGraphicsPreset}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#FFD166]/28 bg-[#FFD166]/[0.07] py-1.5 text-[11px] font-mono-tech text-[#FFE8A3] transition hover:bg-[#FFD166]/15"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#FFD166]" />
+              Graphics: {graphicsPreset.toUpperCase()}
+            </button>
+          )}
 
           <div className="mt-1 grid grid-cols-2 gap-2">
             <button
