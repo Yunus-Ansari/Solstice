@@ -1,0 +1,149 @@
+/**
+ * Phase 1 Story Mode & Friendly NPCs (100% client-side, 0 DB bytes, 0 Vercel API calls).
+ *
+ * Each NPC anchors automatically to the level's SPAWN or CHECKPOINT tile with a small
+ * horizontal offset so it never floats in midair and never alters level collision/tests.
+ */
+export type NpcKind = 'keeper' | 'monolith' | 'scholar' | 'spirit';
+
+export interface StoryNpcDef {
+  levelId: string;
+  kind: NpcKind;
+  name: string;
+  /** Which landmark tile to stand beside */
+  anchor: 'spawn' | 'checkpoint';
+  /** Offset in tiles horizontally from the anchor (positive = right, negative = left) */
+  offsetCols: number;
+  /** 1-2 poetic lines shown as a non-blocking whisper when the player walks near */
+  line: string;
+  /** Optional chapter label shown quietly above speaker name */
+  chapter?: string;
+}
+
+export const STORY_NPCS: StoryNpcDef[] = [
+  // Act I — Dawn Ruins
+  {
+    levelId: 'level-1',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'spawn',
+    offsetCols: -1.6,
+    chapter: 'ACT I · DAWN RUINS',
+    line: 'The sky broke in two, pilgrim. Shift between Sun and Eclipse—and climb.',
+  },
+  {
+    levelId: 'level-1',
+    kind: 'spirit',
+    name: 'Echo Spirit',
+    anchor: 'checkpoint',
+    offsetCols: -1.1,
+    line: 'Warm water holds your breath in the Sun; it turns to solid glass at dusk.',
+  },
+  {
+    levelId: 'level-2',
+    kind: 'scholar',
+    name: 'Relic Scholar',
+    anchor: 'spawn',
+    offsetCols: -1.3,
+    line: 'A glowing note waits high above the caravan—listen closely.',
+  },
+  {
+    levelId: 'level-3',
+    kind: 'monolith',
+    name: 'Dawn Monolith',
+    anchor: 'spawn',
+    offsetCols: -1.3,
+    line: 'Here the canyon remembers one sky. Shift boldly; spikes become springs.',
+  },
+  {
+    levelId: 'level-4',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'checkpoint',
+    offsetCols: -1.0,
+    chapter: 'ACT II · TWIN HEIGHTS',
+    line: 'Halfway between dawn and shadow, the spires begin to test your rhythm.',
+  },
+  // Act II — Shattered Aqueduct & Shifting Vaults
+  {
+    levelId: 'level-6',
+    kind: 'spirit',
+    name: 'Tide Spirit',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    line: 'Do not rush the crumbling stone. Your dash remembers the air.',
+  },
+  {
+    levelId: 'level-7',
+    kind: 'monolith',
+    name: 'Aqueduct Monolith',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    chapter: 'ACT III · AQUEDUCT',
+    line: 'Pilgrims crossed these broken arches by trusting what only appears in shadow.',
+  },
+  {
+    levelId: 'level-8',
+    kind: 'scholar',
+    name: 'Relic Scholar',
+    anchor: 'checkpoint',
+    offsetCols: -1.0,
+    line: 'Every soundscape you reclaim brings a note of the old sky back to life.',
+  },
+  // Act III — Citadel Locks
+  {
+    levelId: 'level-10',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'spawn',
+    offsetCols: -1.3,
+    chapter: 'ACT IV · CITADEL',
+    line: 'Phase-locks silence your lantern. Choose your form before stepping inside.',
+  },
+  {
+    levelId: 'level-11',
+    kind: 'monolith',
+    name: 'Citadel Monolith',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    line: 'Time slows in the violet seal. Only steady leaps answer the lock.',
+  },
+  {
+    levelId: 'level-13',
+    kind: 'spirit',
+    name: 'Crown Spirit',
+    anchor: 'spawn',
+    offsetCols: -1.3,
+    line: 'Few have reached the Crown of Solstice. The Sovereign watches ahead.',
+  },
+  // Act IV — Ascent & Finale
+  {
+    levelId: 'level-14',
+    kind: 'scholar',
+    name: 'Relic Scholar',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    chapter: 'FINALE · THE CROWN',
+    line: 'The labyrinth was built to separate dawn from dusk. Unify them.',
+  },
+  {
+    levelId: 'level-15',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    line: 'One spire left, Horizon Bearer. Keep your lantern burning bright.',
+  },
+  {
+    levelId: 'level-16',
+    kind: 'monolith',
+    name: 'Sovereign Monolith',
+    anchor: 'spawn',
+    offsetCols: -1.3,
+    line: 'Before you stands the Eclipse Sovereign. Harmonize the broken sky.',
+  },
+];
+
+export function getNpcsForLevel(levelId: string): StoryNpcDef[] {
+  return STORY_NPCS.filter((n) => n.levelId === levelId);
+}

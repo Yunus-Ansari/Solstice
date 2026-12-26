@@ -9,6 +9,7 @@ import type { LevelData, Reality, ShardCoord } from '../engine/types';
 import { getStyleById } from '../storage/cosmetics';
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
+import { drawLevelNpcs } from './npcRenderer';
 import { getPalette, type RealityPalette } from './palettes';
 import { drawParallaxBackdrop } from './parallax';
 import { drawTiles } from './tileRenderer';
@@ -365,6 +366,9 @@ export class SolsticeRenderer {
       crumbleMap: sim.crumbleMap,
       dashOrbs: sim.dashOrbs,
     });
+
+    // Phase 1 Story Mode: friendly NPCs & non-blocking lore whispers (0 DB bytes)
+    drawLevelNpcs(ctx, level, sim.player.x, sim.player.y, reality, time);
 
     // Dash afterimage trail
     for (const a of sim.afterimages) {

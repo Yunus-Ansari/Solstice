@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Download, Laptop, Smartphone, X } from 'lucide-react';
+import { CURRENT_APP_VERSION } from './UpdateModal';
 
 interface DownloadModalProps {
   canInstallPwa: boolean;
@@ -68,7 +69,9 @@ export function DownloadModal({ canInstallPwa, onInstallPwa, onClose }: Download
               </div>
               <div className="leading-snug">
                 <div className="text-sm font-semibold text-[#FFF7DF]">Windows Desktop (.exe)</div>
-                <div className="text-xs text-[#FFF3D6]/50">SOLSTICE Setup · v1.0.0</div>
+                <div className="text-xs text-[#FFF3D6]/50">
+                  SOLSTICE Setup · v{CURRENT_APP_VERSION}
+                </div>
               </div>
             </div>
             <Download className="h-4 w-4 shrink-0 text-[#FFD166]" />
@@ -85,7 +88,9 @@ export function DownloadModal({ canInstallPwa, onInstallPwa, onClose }: Download
               </div>
               <div className="leading-snug">
                 <div className="text-sm font-semibold text-[#FFF7DF]">Android Mobile (.apk)</div>
-                <div className="text-xs text-[#FFF3D6]/50">Landscape · v1.0.0</div>
+                <div className="text-xs text-[#FFF3D6]/50">
+                  Portrait &amp; Landscape · v{CURRENT_APP_VERSION}
+                </div>
               </div>
             </div>
             <Download className="h-4 w-4 shrink-0 text-[#38F2E6]" />
