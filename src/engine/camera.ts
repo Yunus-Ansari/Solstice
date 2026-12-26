@@ -12,10 +12,16 @@ export interface CameraState {
   x: number;
   y: number;
   lookX: number;
+  peekY: number;
 }
 
 export function createCamera(level: LevelData, player: PlayerState): CameraState {
-  const cam: CameraState = { x: 0, y: 0, lookX: player.facing * CAMERA_LOOKAHEAD_X };
+  const cam: CameraState = {
+    x: 0,
+    y: 0,
+    lookX: player.facing * CAMERA_LOOKAHEAD_X,
+    peekY: 0,
+  };
   snapCameraToPlayer(cam, level, player);
   return cam;
 }
@@ -46,18 +52,29 @@ export function updateCamera(
   cam: CameraState,
   level: LevelData,
   player: PlayerState,
-  dt: number
+  dt: number,
+  lookYInput = 0
 ): void {
   const { maxX, maxY } = getBounds(level);
   if (maxX === 0 && maxY === 0) {
     cam.x = 0;
     cam.y = 0;
+    cam.peekY = 0;
     return;
   }
 
-  const desiredLook = Math.abs(player.vx) > 25 ? Math.sign(player.vx) * CAMERA_LOOKAHEAD_X : player.facing * (CAMERA_LOOKAHEAD_X * 0.6);
+  const desiredLook =
+    Math.abs(player.vx) > 25
+      ? Math.sign(player.vx) * CAMERA_LOOKAHEAD_X
+      : player.facing * (CAMERA_LOOKAHEAD_X * 0.6);
   const lookBlend = 1 - Math.exp(-3.8 * dt);
   cam.lookX += (desiredLook - cam.lookX) * lookBlend;
+
+  // Smooth Camera Look Up / Down Peek (±110px when holding Up/Down while standing still)
+  const canPeek = player.grounded && Math.abs(player.vx) < 30 && Math.abs(lookYInput) > 0.25;
+  const desiredPeekY = canPeek ? Math.sign(lookYInput) * 110 : 0;
+  const peekBlend = 1 - Math.exp(-(canPeek ? 5.5 : 7.5) * dt);
+  cam.peekY += (desiredPeekY - cam.peekY) * peekBlend;
 
   const targetX = Math.max(
     0,
@@ -65,7 +82,7 @@ export function updateCamera(
   );
   const targetY = Math.max(
     0,
-    Math.min(maxY, player.y + player.h / 2 - INTERNAL_HEIGHT / 2)
+    Math.min(maxY, player.y + player.h / 2 + cam.peekY - INTERNAL_HEIGHT / 2)
   );
 
   const bx = 1 - Math.exp(-CAMERA_SMOOTH_X * dt);

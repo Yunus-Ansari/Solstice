@@ -68,6 +68,14 @@ export function isTileSolid(
     const st = crumbleMap.get(`${col},${row}`);
     return !st || st.state !== 'broken';
   }
+  if (tile === 'BREAKABLE_WALL') {
+    if (!crumbleMap || col === undefined || row === undefined) return true;
+    const st = crumbleMap.get(`${col},${row}`);
+    return !st || st.state !== 'broken';
+  }
+  if (tile === 'LOCKED_GATE') {
+    return !crumbleMap?.has('__gates_open__');
+  }
   if (tile === 'SOLAR_SOLID') return reality === 'solar';
   if (tile === 'ECLIPSE_SOLID') return reality === 'eclipse';
   // Physically intuitive desert duality: Oasis Water in Solar <-> Glacial Solid Ice in Eclipse!

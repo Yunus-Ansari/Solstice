@@ -92,8 +92,8 @@ export class GameSimulation {
   public dashOrbs: DashOrbState[] = [];
   public enemies: EnemyState[] = [];
   public projectiles: EnemyProjectile[] = [];
-  public camera: CameraState = { x: 0, y: 0, lookX: 0 };
-  public camera2: CameraState = { x: 0, y: 0, lookX: 0 };
+  public camera: CameraState = { x: 0, y: 0, lookX: 0, peekY: 0 };
+  public camera2: CameraState = { x: 0, y: 0, lookX: 0, peekY: 0 };
   public activeCheckpointKey: string | null = null;
   public afterimages: Afterimage[] = [];
   private afterimageTimer = 0;
@@ -537,7 +537,7 @@ export class GameSimulation {
       };
       updateCamera(this.camera, this.level, midPlayer, dt);
     } else {
-      updateCamera(this.camera, this.level, this.player, dt);
+      updateCamera(this.camera, this.level, this.player, dt, input.moveY);
     }
 
     // Step Player 2 in Local 2-Player Co-Op / Versus
@@ -682,8 +682,9 @@ export class GameSimulation {
       }
     }
 
-    // Update crumbling block timers
+    // Update crumbling block timers (skip special persistent keys for breakable walls / gates)
     for (const cb of this.crumbleMap.values()) {
+      if (cb.col < 0) continue;
       if (cb.state === 'shaking') {
         cb.timer -= dt;
         if (cb.timer <= 0) {
@@ -702,6 +703,48 @@ export class GameSimulation {
         if (cb.timer <= 0) {
           cb.state = 'solid';
           cb.timer = 0;
+        }
+      }
+    }
+
+    // Interactive Exploration Mechanics (#4b): Dash-shatter BREAKABLE_WALL & step on SWITCH_PLATE!
+    if (!this.player.dead) {
+      const minC = Math.max(0, Math.floor((this.player.x - 6) / TILE_SIZE));
+      const maxC = Math.min(this.level.cols - 1, Math.floor((this.player.x + this.player.w + 6) / TILE_SIZE));
+      const minR = Math.max(0, Math.floor((this.player.y - 4) / TILE_SIZE));
+      const maxR = Math.min(this.level.rows - 1, Math.floor((this.player.y + this.player.h + 4) / TILE_SIZE));
+      for (let r = minR; r <= maxR; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          const tile = this.level.tiles[r][c];
+          if (tile === 'BREAKABLE_WALL' && this.player.dashTimer > 0) {
+            const key = `${c},${r}`;
+            if (!this.crumbleMap.has(key)) {
+              this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
+              this.addShake(4.5, this.player.dashDirX, this.player.dashDirY);
+              this.particles.emitLandDust(
+                c * TILE_SIZE + TILE_SIZE / 2,
+                r * TILE_SIZE + TILE_SIZE / 2,
+                420,
+                this.realityRef.value
+              );
+              this.soundHooks.onCrumble?.();
+            }
+          } else if (tile === 'SWITCH_PLATE' && !this.crumbleMap.has('__gates_open__')) {
+            this.crumbleMap.set('__gates_open__', {
+              key: '__gates_open__',
+              col: -1,
+              row: -1,
+              state: 'broken',
+              timer: 999999,
+            });
+            this.particles.emitPhaseShiftBurst(
+              c * TILE_SIZE + TILE_SIZE / 2,
+              r * TILE_SIZE + TILE_SIZE / 2,
+              this.realityRef.value
+            );
+            this.addShake(3, 0, -1);
+            this.soundHooks.onCheckpoint?.();
+          }
         }
       }
     }

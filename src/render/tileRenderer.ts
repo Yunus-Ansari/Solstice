@@ -105,6 +105,17 @@ export function drawTiles(
         if (!cb || cb.state !== 'broken') {
           drawCrumbleBlock(ctx, level, c, r, cb?.state === 'shaking', time, isThumb);
         }
+      } else if (tile === 'BREAKABLE_WALL') {
+        const cb = crumbleMap?.get(`${c},${r}`);
+        if (!cb || cb.state !== 'broken') {
+          drawBreakableWall(ctx, c * TILE_SIZE, r * TILE_SIZE, reality, time, isThumb);
+        }
+      } else if (tile === 'LOCKED_GATE') {
+        const open = Boolean(crumbleMap?.has('__gates_open__'));
+        drawLockedGate(ctx, c * TILE_SIZE, r * TILE_SIZE, open, time, isThumb);
+      } else if (tile === 'SWITCH_PLATE') {
+        const active = Boolean(crumbleMap?.has('__gates_open__'));
+        drawSwitchPlate(ctx, c * TILE_SIZE, r * TILE_SIZE, active, time, isThumb);
       } else if (
         (tile === 'SOLAR_SOLID' && reality === 'solar') ||
         (tile === 'ECLIPSE_SOLID' && reality === 'eclipse')
@@ -968,6 +979,118 @@ function drawCrumbleBlock(
   ctx.strokeStyle = shaking ? '#FFD166' : 'rgba(255, 224, 194, 0.32)';
   ctx.lineWidth = 1.2;
   ctx.strokeRect(bx + 0.5, 1.5, bw - 1, TILE_SIZE - 7);
+  ctx.restore();
+}
+
+function drawBreakableWall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  reality: Reality,
+  time: number,
+  isThumb: boolean
+): void {
+  const crackGlow = reality === 'solar' ? '#FFD166' : '#38F2E6';
+  const pulse = isThumb ? 0.65 : 0.45 + 0.35 * Math.sin(time * 3.8 + x * 0.05);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#2A2334';
+  ctx.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
+  ctx.strokeStyle = 'rgba(255,243,214,0.18)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(1.5, 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+
+  // Glowing fault lines signaling "dash through me!"
+  ctx.strokeStyle = crackGlow;
+  ctx.globalAlpha = pulse;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(6, 2);
+  ctx.lineTo(14, 12);
+  ctx.lineTo(9, 22);
+  ctx.lineTo(17, 30);
+  ctx.moveTo(14, 12);
+  ctx.lineTo(25, 16);
+  ctx.moveTo(18, 4);
+  ctx.lineTo(23, 15);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSwitchPlate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  active: boolean,
+  time: number,
+  isThumb: boolean
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  const color = active ? '#34D399' : '#FFD166';
+  const h = active ? 4 : 8;
+
+  // Base housing
+  ctx.fillStyle = '#1E1B2B';
+  ctx.fillRect(3, TILE_SIZE - 5, TILE_SIZE - 6, 5);
+  // Depressible glowing plate
+  ctx.fillStyle = color;
+  ctx.fillRect(5, TILE_SIZE - 5 - h, TILE_SIZE - 10, h);
+
+  if (!isThumb && !active) {
+    ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 4);
+    ctx.fillStyle = color;
+    ctx.fillRect(7, TILE_SIZE - 5 - h - 4, TILE_SIZE - 14, 3);
+  }
+  ctx.restore();
+}
+
+function drawLockedGate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  open: boolean,
+  time: number,
+  isThumb: boolean
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  if (open) {
+    // Open frame brackets showing unlocked state
+    ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, TILE_SIZE - 4, TILE_SIZE - 4);
+    ctx.restore();
+    return;
+  }
+
+  ctx.fillStyle = '#191426';
+  ctx.fillRect(4, 0, TILE_SIZE - 8, TILE_SIZE);
+  ctx.strokeStyle = '#FFD166';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(4.5, 0.5, TILE_SIZE - 9, TILE_SIZE - 1);
+
+  // Vertical energy bars
+  const glow = isThumb ? 0.7 : 0.55 + 0.3 * Math.sin(time * 4.2);
+  ctx.strokeStyle = `rgba(255, 209, 102, ${glow})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(11, 2);
+  ctx.lineTo(11, TILE_SIZE - 2);
+  ctx.moveTo(21, 2);
+  ctx.lineTo(21, TILE_SIZE - 2);
+  ctx.stroke();
+
+  // Lock diamond in center
+  ctx.fillStyle = '#FFD166';
+  ctx.beginPath();
+  ctx.moveTo(16, 11);
+  ctx.lineTo(20, 16);
+  ctx.lineTo(16, 21);
+  ctx.lineTo(12, 16);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
