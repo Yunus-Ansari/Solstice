@@ -487,6 +487,14 @@ export default function App() {
           audio.playCheckpoint();
           inputRef.current?.rumble(0.22, 0.14, 75);
         },
+        onBossStart: () => {
+          audio.setTrack('boss-battle');
+          inputRef.current?.rumble(0.75, 0.5, 420);
+        },
+        onBossDefeated: () => {
+          audio.setTrack(loadActiveTrackId());
+          inputRef.current?.rumble(0.55, 0.3, 280);
+        },
         onSplash: () => audio.playSplash(),
         onTurretFire: () => audio.playTurretFire(),
         onEnvironment: (inWater, flow) => audio.setEnvironment(inWater, flow),

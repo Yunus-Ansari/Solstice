@@ -15,6 +15,7 @@ export type TileType =
   | 'BREAKABLE_WALL'
   | 'SWITCH_PLATE'
   | 'LOCKED_GATE'
+  | 'PULL_RING'
   | 'DASH_ORB'
   | 'SOLAR_SENTINEL'
   | 'ECLIPSE_WRAITH'

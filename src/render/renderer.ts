@@ -15,6 +15,7 @@ import {
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
 import { drawLevelNpcs } from './npcRenderer';
+import { drawAtmosphericProps } from './propsRenderer';
 import { getPalette, type RealityPalette } from './palettes';
 import { drawParallaxBackdrop } from './parallax';
 import { drawTiles } from './tileRenderer';
@@ -367,6 +368,8 @@ export class SolsticeRenderer {
 
     ctx.save();
     ctx.translate(-Math.round(sim.camera.x), Math.round(GRID_Y_OFFSET - sim.camera.y));
+    // Hollow Knight-style atmospheric background props (lanterns, pillars, droplets) across ALL 20 levels!
+    drawAtmosphericProps(ctx, level, reality, time, sim.camera.x, INTERNAL_WIDTH);
     drawTiles(ctx, level, pal, reality, time, shards, denyTimer, {
       relicOwned: sim.relicAlreadyOwned,
       relicCollected: sim.relicCollected,
@@ -393,29 +396,138 @@ export class SolsticeRenderer {
       drawEnemies(ctx, sim.enemies, sim.projectiles, reality, time);
     }
 
-    // Eclipse Sovereign interactive boss (Level 16) — multi-phase armored core with hit-flash & HP bar!
-    if (level.id === 'level-16' && !sim.bossDefeated) {
+    // Multi-phase interactive bosses (only rendered once player enters the Arena!)
+    if ((level.id === 'level-16' || level.id === 'level-20') && sim.bossIntroTriggered && !sim.bossDefeated) {
+      const isLeviathan = level.id === 'level-20';
       const bx = sim.bossX;
       const by = sim.bossY;
+
+      // Sealed LEFT Arena energy barrier while fighting so player cannot flee!
+      if (sim.bossState === 'intro' || sim.bossState === 'fighting') {
+        ctx.save();
+        ctx.strokeStyle = isLeviathan ? 'rgba(45, 212, 191, 0.72)' : 'rgba(255, 209, 102, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(sim.bossArenaLeftX, 0);
+        ctx.lineTo(sim.bossArenaLeftX, level.rows * 32);
+        ctx.stroke();
+        ctx.fillStyle = isLeviathan ? 'rgba(45, 212, 191, 0.12)' : 'rgba(255, 209, 102, 0.12)';
+        ctx.fillRect(sim.bossArenaLeftX - 8, 0, 16, level.rows * 32);
+        ctx.restore();
+      }
+
+      // Telegraphed Horizontal Solar Laser Beam (Eclipse Sovereign Phase II/III)
+      if (!isLeviathan && sim.bossLaserTelegraphTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#FFD166';
+        ctx.globalAlpha = 0.45 + 0.45 * Math.sin(time * 28);
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.moveTo(sim.bossArenaLeftX, sim.bossLaserY);
+        ctx.lineTo(level.cols * 32, sim.bossLaserY);
+        ctx.stroke();
+        ctx.restore();
+      } else if (!isLeviathan && sim.bossLaserActiveTimer > 0) {
+        ctx.save();
+        const beamH = 26 + Math.sin(time * 40) * 4;
+        ctx.fillStyle = 'rgba(255, 123, 47, 0.55)';
+        ctx.fillRect(sim.bossArenaLeftX, sim.bossLaserY - beamH / 2, level.cols * 32, beamH);
+        ctx.fillStyle = '#FFF7DF';
+        ctx.fillRect(sim.bossArenaLeftX, sim.bossLaserY - 6, level.cols * 32, 12);
+        ctx.restore();
+      }
+
       const charging = sim.bossFireTimer < 0.6;
       const chargeT = charging ? 1 - sim.bossFireTimer / 0.6 : 0;
       const phase = sim.bossHp <= 2 ? 3 : sim.bossHp <= 4 ? 2 : 1;
-      const accent = sim.bossHitFlash > 0 ? '#FFFFFF' : phase === 3 ? '#FB7185' : reality === 'solar' ? '#FF7B2F' : '#38F2E6';
-      const gold = sim.bossHitFlash > 0 ? '#FFFFFF' : reality === 'solar' ? '#FFD166' : '#A5F3FC';
+      const accent =
+        sim.bossHitFlash > 0
+          ? '#FFFFFF'
+          : isLeviathan
+          ? phase === 3
+            ? '#38F2E6'
+            : '#2DD4BF'
+          : phase === 3
+          ? '#FB7185'
+          : reality === 'solar'
+          ? '#FF7B2F'
+          : '#38F2E6';
+      const gold =
+        sim.bossHitFlash > 0
+          ? '#FFFFFF'
+          : isLeviathan
+          ? '#A5F3FC'
+          : reality === 'solar'
+          ? '#FFD166'
+          : '#A5F3FC';
+
+      // Unique Tide Leviathan coiled sea-serpent tail segments behind head!
+      if (isLeviathan && sim.bossState !== 'dying') {
+        for (let seg = 4; seg >= 1; seg--) {
+          const sx = bx + seg * 26 * Math.cos(time * 1.4);
+          const sy = by + seg * 16 + Math.sin(time * 3.8 + seg * 0.9) * 14;
+          const r = 20 - seg * 3;
+          ctx.save();
+          ctx.fillStyle = reality === 'eclipse' ? '#1E3A5F' : '#0F3D40';
+          ctx.strokeStyle = reality === 'eclipse' ? '#7DD3FC' : '#2DD4BF';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
 
       ctx.save();
       ctx.translate(bx, by);
 
+      // Slow-motion dying multi-ring radial explosion!
+      if (sim.bossState === 'dying') {
+        const dp = 1 - Math.max(0, sim.bossDeathTimer / 1.2);
+        ctx.strokeStyle = isLeviathan ? '#38F2E6' : '#FFD166';
+        ctx.globalAlpha = 1 - dp;
+        ctx.lineWidth = Math.max(1, 8 * (1 - dp));
+        ctx.beginPath();
+        ctx.arc(0, 0, 20 + dp * 160, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(0, 0, 28 * (1 - dp * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Vertical sky stun beam when Switch Plate cracks the boss shield! (drawn in local boss X = 0)
+      if (sim.bossBeamTimer > 0) {
+        ctx.save();
+        const beamAlpha = Math.min(1, sim.bossBeamTimer / 0.65);
+        const beamGrad = ctx.createLinearGradient(-24, 0, 24, 0);
+        beamGrad.addColorStop(0, 'rgba(56,242,230,0)');
+        beamGrad.addColorStop(0.5, `rgba(255,247,223,${0.75 * beamAlpha})`);
+        beamGrad.addColorStop(1, 'rgba(56,242,230,0)');
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(-24, -180, 48, 520);
+        ctx.restore();
+      }
+
       // Subtle vulnerability ring reminding players they can Dash / Stomp the core
       if (sim.bossInvulnTimer <= 0) {
+        const stunned = sim.bossStunTimer > 0;
         ctx.save();
-        ctx.strokeStyle = gold;
-        ctx.globalAlpha = 0.28 + 0.18 * Math.sin(time * 5);
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = stunned ? '#FFFFFF' : gold;
+        ctx.globalAlpha = stunned ? 0.85 : 0.28 + 0.18 * Math.sin(time * 5);
+        ctx.lineWidth = stunned ? 2.8 : 1.6;
+        ctx.setLineDash(stunned ? [] : [6, 6]);
         ctx.beginPath();
-        ctx.arc(0, 0, 38 + Math.sin(time * 3) * 2, 0, Math.PI * 2);
+        ctx.arc(0, 0, (stunned ? 44 : 38) + Math.sin(time * (stunned ? 10 : 3)) * 2, 0, Math.PI * 2);
         ctx.stroke();
+        if (stunned) {
+          ctx.font = '800 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#FFD166';
+          ctx.fillText('STRIKE!', 0, 56);
+        }
         ctx.restore();
       }
 
@@ -518,19 +630,60 @@ export class SolsticeRenderer {
     this.drawParticles(ctx, sim);
     ctx.restore();
 
-    // Screen-space Boss HP Bar in Level 16 (crisp, centered, desktop & mobile safe)
-    if (level.id === 'level-16' && !sim.bossDefeated) {
+    // Dramatic Boss Intro Title Banner (slams across screen during 1.6s freeze!)
+    if ((level.id === 'level-16' || level.id === 'level-20') && sim.bossState === 'intro') {
+      const isLeviathan = level.id === 'level-20';
+      const p = 1 - Math.max(0, sim.bossIntroTimer / 1.6);
+      const alpha = p < 0.15 ? p / 0.15 : p > 0.85 ? (1 - p) / 0.15 : 1;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.fillStyle = 'rgba(7, 10, 22, 0.78)';
+      ctx.fillRect(0, INTERNAL_HEIGHT / 2 - 44, INTERNAL_WIDTH, 88);
+      ctx.strokeStyle = isLeviathan ? '#2DD4BF' : '#FFD166';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, INTERNAL_HEIGHT / 2 - 44);
+      ctx.lineTo(INTERNAL_WIDTH, INTERNAL_HEIGHT / 2 - 44);
+      ctx.moveTo(0, INTERNAL_HEIGHT / 2 + 44);
+      ctx.lineTo(INTERNAL_WIDTH, INTERNAL_HEIGHT / 2 + 44);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = isLeviathan ? '#38F2E6' : '#FFD166';
+      ctx.fillText(
+        isLeviathan ? 'TERROR OF THE ABYSS' : 'MASTER OF THE BROKEN SKY',
+        INTERNAL_WIDTH / 2,
+        INTERNAL_HEIGHT / 2 - 14
+      );
+      ctx.font = '800 30px "Cinzel", Georgia, serif';
+      ctx.fillStyle = '#FFF7DF';
+      ctx.fillText(
+        isLeviathan ? 'TIDE LEVIATHAN' : 'ECLIPSE SOVEREIGN',
+        INTERNAL_WIDTH / 2,
+        INTERNAL_HEIGHT / 2 + 20
+      );
+      ctx.restore();
+    }
+
+    // Screen-space Boss HP Bar in Level 16 & Level 20 (only visible inside the Arena, positioned below progress bar!)
+    if ((level.id === 'level-16' || level.id === 'level-20') && sim.bossState === 'fighting') {
+      const isLeviathan = level.id === 'level-20';
       const phase = sim.bossHp <= 2 ? 3 : sim.bossHp <= 4 ? 2 : 1;
       const barW = 280;
       const barH = 10;
       const bx = (INTERNAL_WIDTH - barW) / 2;
-      const by = 48;
+      const by = 78;
       const hpPct = Math.max(0, Math.min(1, sim.bossHp / sim.bossMaxHp));
 
       ctx.save();
       // Glass pill backing
       ctx.fillStyle = 'rgba(7, 10, 22, 0.82)';
-      ctx.strokeStyle = phase === 3 ? 'rgba(251, 113, 133, 0.55)' : 'rgba(255, 209, 102, 0.45)';
+      ctx.strokeStyle = isLeviathan
+        ? 'rgba(45, 212, 191, 0.55)'
+        : phase === 3
+        ? 'rgba(251, 113, 133, 0.55)'
+        : 'rgba(255, 209, 102, 0.45)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.roundRect(bx - 14, by - 20, barW + 28, 42, 12);
@@ -540,10 +693,10 @@ export class SolsticeRenderer {
       ctx.font = '700 9.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFF3D6';
-      ctx.fillText('ECLIPSE SOVEREIGN', bx, by - 6);
+      ctx.fillText(isLeviathan ? 'TIDE LEVIATHAN' : 'ECLIPSE SOVEREIGN', bx, by - 6);
 
       ctx.textAlign = 'right';
-      ctx.fillStyle = phase === 3 ? '#FB7185' : '#FFD166';
+      ctx.fillStyle = isLeviathan ? '#38F2E6' : phase === 3 ? '#FB7185' : '#FFD166';
       ctx.fillText(`PHASE ${phase === 3 ? 'III' : phase === 2 ? 'II' : 'I'}`, bx + barW, by - 6);
 
       // Bar track
@@ -569,10 +722,15 @@ export class SolsticeRenderer {
       }
 
       // Micro-hint
-      ctx.font = '600 8px "JetBrains Mono", monospace';
+      const stunned = sim.bossStunTimer > 0;
+      ctx.font = '700 8px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255, 243, 214, 0.55)';
-      ctx.fillText('DASH OR STOMP CORE', INTERNAL_WIDTH / 2, by + barH + 10);
+      ctx.fillStyle = stunned ? '#38F2E6' : 'rgba(255, 243, 214, 0.6)';
+      ctx.fillText(
+        stunned ? 'STUNNED — STRIKE CORE!' : 'DASH / STOMP CORE OR HIT SWITCH',
+        INTERNAL_WIDTH / 2,
+        by + barH + 10
+      );
       ctx.restore();
     }
   }

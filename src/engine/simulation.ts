@@ -41,6 +41,8 @@ export interface SoundHooks {
   onOrbRefill?: () => void;
   onPhaseDodge?: () => void;
   onCheckpoint?: () => void;
+  onBossStart?: () => void;
+  onBossDefeated?: () => void;
   onSplash?: () => void;
   onTurretFire?: () => void;
   onEnvironment?: (inWater: boolean, flowIntensity: number) => void;
@@ -149,6 +151,18 @@ export class GameSimulation {
   public bossHitFlash = 0;
   public bossDefeated = false;
   public bossAttackIndex = 0;
+  public bossIntroTriggered = false;
+  public bossState: 'dormant' | 'intro' | 'fighting' | 'dying' | 'defeated' = 'dormant';
+  public bossIntroTimer = 0;
+  public bossDeathTimer = 0;
+  public bossStunTimer = 0;
+  public bossBeamTimer = 0;
+  public bossBeamX = 480;
+  public bossArenaLeftX = 0;
+  public bossLaserTelegraphTimer = 0;
+  public bossLaserActiveTimer = 0;
+  public bossLaserY = 360;
+  public hitStopTimer = 0;
   public unlockedTracks: string[] = ['dawn-sanctum'];
   public fps = 60;
   public gamepadConnected = false;
@@ -274,6 +288,16 @@ export class GameSimulation {
     this.bossDefeated = false;
     this.bossFireTimer = 1.9;
     this.bossAttackIndex = 0;
+    this.bossIntroTriggered = false;
+    this.bossState = 'dormant';
+    this.bossIntroTimer = 0;
+    this.bossDeathTimer = 0;
+    this.bossStunTimer = 0;
+    this.bossBeamTimer = 0;
+    this.bossArenaLeftX = 0;
+    this.bossLaserTelegraphTimer = 0;
+    this.bossLaserActiveTimer = 0;
+    this.hitStopTimer = 0;
 
     for (let r = 0; r < level.rows; r++) {
       for (let c = 0; c < level.cols; c++) {
@@ -607,76 +631,202 @@ export class GameSimulation {
       }
     }
 
-    // Eclipse Sovereign multi-phase boss fight in Level 16!
-    if (this.level.id === 'level-16' && !this.player.dead && !this.bossDefeated) {
-      const phase = this.bossHp <= 2 ? 3 : this.bossHp <= 4 ? 2 : 1;
-      const hoverSpeed = phase === 3 ? 1.25 : phase === 2 ? 0.95 : 0.7;
-      const dipY = Math.sin(this.time * 1.45 * (1 + (phase - 1) * 0.25)) * (phase === 3 ? 42 : 28);
-      this.bossX = Math.max(
-        180,
-        Math.min(this.level.cols * 32 - 180, this.player.x + 150 + Math.sin(this.time * hoverSpeed) * 110)
-      );
-      this.bossY = 118 + dipY;
+    // Crisp Cuphead/Hollow Knight Hit-Stop freeze frame on boss strike or parry!
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      return;
+    }
 
-      if (this.bossInvulnTimer > 0) this.bossInvulnTimer -= dt;
-      if (this.bossHitFlash > 0) this.bossHitFlash -= dt;
-
-      // Counterplay: dash-strike or stomp the Sovereign core to deal damage!
-      const pcx = this.player.x + this.player.w / 2;
-      const pcy = this.player.y + this.player.h / 2;
-      const bossDist = Math.hypot(pcx - this.bossX, pcy - this.bossY);
-      const isStriking = this.player.dashTimer > 0 || this.player.vy > 80;
-      if (bossDist < 42 && this.bossInvulnTimer <= 0 && isStriking) {
-        this.bossHp = Math.max(0, this.bossHp - 1);
-        this.bossInvulnTimer = 0.9;
-        this.bossHitFlash = 0.35;
-        this.player.vy = -420;
-        this.player.dashAvailable = true;
-        this.addShake(6, 0, -1);
+    // Freeze player movement during dramatic Boss Intro (1.6s) & Dying explosion!
+    const isBossLevel = this.level.id === 'level-16' || this.level.id === 'level-20';
+    if (isBossLevel && this.bossState === 'intro') {
+      this.bossIntroTimer -= dt;
+      const worldW = this.level.cols * TILE_SIZE;
+      const arenaCenterX = this.level.id === 'level-16' ? 71 * TILE_SIZE : worldW - 14 * TILE_SIZE;
+      const p = 1 - Math.max(0, this.bossIntroTimer / 1.6);
+      this.bossX = arenaCenterX;
+      // Sovereign descends from sky; Leviathan erupts from abyss!
+      this.bossY =
+        this.level.id === 'level-16'
+          ? -60 + p * 195
+          : 540 - p * 360;
+      if (Math.random() < 0.45) {
+        this.addShake(5.5, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
+      }
+      if (this.bossIntroTimer <= 0) {
+        this.bossState = 'fighting';
         this.particles.emitPhaseShiftBurst(this.bossX, this.bossY, this.realityRef.value);
-        this.soundHooks.onBounce?.();
-        if (this.bossHp <= 0) {
-          this.bossDefeated = true;
-          this.projectiles = [];
-          this.addShake(10, 0, 1);
-          this.particles.emitDeathShatter(this.bossX, this.bossY, this.realityRef.value);
-          this.soundHooks.onComplete?.();
-        }
+        this.addShake(8, 0, 1);
+      }
+      this.particles.update(dt, this.realityRef.value, this.time);
+      return;
+    }
+
+    if (isBossLevel && this.bossState === 'dying') {
+      this.bossDeathTimer -= dt;
+      if (Math.random() < 0.65) {
+        const ox = (Math.random() - 0.5) * 80;
+        const oy = (Math.random() - 0.5) * 60;
+        this.particles.emitDeathShatter(this.bossX + ox, this.bossY + oy, this.realityRef.value);
+        this.addShake(6, ox * 0.02, oy * 0.02);
+      }
+      if (this.bossDeathTimer <= 0) {
+        this.bossState = 'defeated';
+        this.bossDefeated = true;
+        this.projectiles = [];
+        this.bossLaserActiveTimer = 0;
+        this.bossLaserTelegraphTimer = 0;
+        // Unlock BOTH Arena seals & Exit Portal gate automatically!
+        this.crumbleMap.set('__gates_open__', {
+          key: '__gates_open__',
+          col: -1,
+          row: -1,
+          state: 'broken',
+          timer: 999999,
+        });
+        this.addShake(12, 0, 1);
+        this.particles.emitDeathShatter(this.bossX, this.bossY, this.realityRef.value);
+        this.soundHooks.onBossDefeated?.();
+        this.soundHooks.onComplete?.();
+      }
+      this.particles.update(dt, this.realityRef.value, this.time);
+      return;
+    }
+
+    // Multi-phase Arena boss fights in Level 16 (Eclipse Sovereign) & Level 20 (Tide Leviathan)!
+    // Boss waits inside its dedicated final Arena — seals LEFT & RIGHT sides until defeated!
+    if (isBossLevel && !this.player.dead && !this.bossDefeated) {
+      const worldW = this.level.cols * TILE_SIZE;
+      const isLeviathan = this.level.id === 'level-20';
+      const arenaCenterX = isLeviathan ? worldW - 14 * TILE_SIZE : 71 * TILE_SIZE;
+      const arenaTriggerX = isLeviathan ? worldW - 26 * TILE_SIZE : 60 * TILE_SIZE;
+      const inArena = this.bossIntroTriggered || this.player.x >= arenaTriggerX;
+
+      if (inArena && !this.bossIntroTriggered) {
+        this.bossIntroTriggered = true;
+        this.bossState = 'intro';
+        this.bossIntroTimer = 1.6;
+        this.bossArenaLeftX = isLeviathan ? worldW - 27 * TILE_SIZE : 59 * TILE_SIZE;
+        this.bossX = arenaCenterX;
+        this.bossY = isLeviathan ? 540 : -60;
+        this.addShake(10, 1, 0.5);
+        this.soundHooks.onBossStart?.();
+        return;
       }
 
-      if (!this.bossDefeated) {
-        this.bossFireTimer -= dt;
-        if (this.bossFireTimer <= 0) {
-          this.bossAttackIndex += 1;
-          this.bossFireTimer = phase === 3 ? 1.65 : phase === 2 ? 2.0 : 2.25;
-          const dx = pcx - this.bossX;
-          const dy = pcy - this.bossY;
-          const dist = Math.hypot(dx, dy) || 1;
-          if (dist < 680) {
-            const baseAngle = Math.atan2(dy, dx);
-            const speed = phase === 3 ? 250 : phase === 2 ? 235 : 215;
-            const angles =
-              phase === 1
+      if (this.bossIntroTriggered && this.bossState === 'fighting') {
+        // Seal LEFT wall of Arena so player cannot escape until boss dies!
+        if (this.player.x < this.bossArenaLeftX) {
+          this.player.x = this.bossArenaLeftX;
+          if (this.player.vx < 0) this.player.vx = 0;
+        }
+
+        if (this.bossBeamTimer > 0) this.bossBeamTimer -= dt;
+        if (this.bossStunTimer > 0) this.bossStunTimer -= dt;
+        if (this.bossLaserTelegraphTimer > 0) {
+          this.bossLaserTelegraphTimer -= dt;
+          if (this.bossLaserTelegraphTimer <= 0) {
+            this.bossLaserActiveTimer = 0.7;
+            this.addShake(6, 0, 1);
+            this.soundHooks.onTurretFire?.();
+          }
+        }
+        if (this.bossLaserActiveTimer > 0) {
+          this.bossLaserActiveTimer -= dt;
+          // Laser beam hits player if standing inside beam height!
+          const pcy = this.player.y + this.player.h / 2;
+          if (Math.abs(pcy - this.bossLaserY) < 16 && !this.player.dead) {
+            this.triggerDeath('enemy');
+          }
+        }
+
+        // Tide Leviathan unique counterplay: shifting into Eclipse freezes it stunned!
+        const leviathanFrozen = isLeviathan && this.realityRef.value === 'eclipse';
+        const stunned = this.bossStunTimer > 0 || leviathanFrozen;
+        const phase = this.bossHp <= 2 ? 3 : this.bossHp <= 4 ? 2 : 1;
+        const hoverSpeed = phase === 3 ? 1.3 : phase === 2 ? 0.95 : 0.72;
+        const dipY = stunned
+          ? 165 + Math.sin(this.time * 12) * 3
+          : isLeviathan
+          ? 125 + Math.sin(this.time * 2.1) * 48
+          : Math.sin(this.time * 1.45 * (1 + (phase - 1) * 0.25)) * (phase === 3 ? 38 : 26);
+        if (!stunned) {
+          this.bossX = arenaCenterX + Math.sin(this.time * hoverSpeed) * (isLeviathan ? 175 : 145);
+        }
+        this.bossY = 120 + dipY;
+
+        if (this.bossInvulnTimer > 0) this.bossInvulnTimer -= dt;
+        if (this.bossHitFlash > 0) this.bossHitFlash -= dt;
+
+        // Counterplay: dash-strike or stomp the core (especially when stunned!)
+        const pcx = this.player.x + this.player.w / 2;
+        const pcy = this.player.y + this.player.h / 2;
+        const bossDist = Math.hypot(pcx - this.bossX, pcy - this.bossY);
+        const isStriking = this.player.dashTimer > 0 || this.player.vy > 80 || stunned;
+        if (bossDist < (stunned ? 56 : 44) && this.bossInvulnTimer <= 0 && isStriking) {
+          this.bossHp = Math.max(0, this.bossHp - 1);
+          this.bossInvulnTimer = 0.85;
+          this.bossHitFlash = 0.32;
+          this.bossStunTimer = 0;
+          this.hitStopTimer = 0.06; // Cuphead/Hollow Knight hit-stop!
+          this.player.vy = -440;
+          this.player.dashAvailable = true;
+          this.addShake(7, 0, -1);
+          this.particles.emitPhaseShiftBurst(this.bossX, this.bossY, this.realityRef.value);
+          this.soundHooks.onBounce?.();
+          if (this.bossHp <= 0) {
+            // Trigger dramatic slow-motion dying explosion sequence!
+            this.bossState = 'dying';
+            this.bossDeathTimer = 1.2;
+            this.projectiles = [];
+            this.bossLaserActiveTimer = 0;
+            this.bossLaserTelegraphTimer = 0;
+            this.hitStopTimer = 0.22;
+            this.addShake(12, 0, 1);
+            this.particles.emitDeathShatter(this.bossX, this.bossY, this.realityRef.value);
+          }
+        }
+
+        if (this.bossState === 'fighting' && !stunned) {
+          this.bossFireTimer -= dt;
+          if (this.bossFireTimer <= 0) {
+            this.bossAttackIndex += 1;
+            this.bossFireTimer = phase === 3 ? 1.6 : phase === 2 ? 1.95 : 2.2;
+            const dx = pcx - this.bossX;
+            const dy = pcy - this.bossY;
+            const dist = Math.hypot(dx, dy) || 1;
+            // Sovereign Phase II/III occasionally fires a telegraphed horizontal Solar Laser!
+            if (!isLeviathan && phase >= 2 && this.bossAttackIndex % 3 === 0) {
+              this.bossLaserTelegraphTimer = 0.75;
+              this.bossLaserY = Math.max(180, Math.min(410, pcy));
+            } else if (dist < 720) {
+              const baseAngle = Math.atan2(dy, dx);
+              const speed = phase === 3 ? 255 : phase === 2 ? 235 : 215;
+              const angles = isLeviathan
+                ? // Leviathan shoots low sweeping tide waves
+                  [baseAngle - 0.18, baseAngle, baseAngle + 0.18]
+                : phase === 1
                 ? [baseAngle]
                 : phase === 2
                 ? [baseAngle - 0.24, baseAngle, baseAngle + 0.24]
                 : this.bossAttackIndex % 2 === 0
                 ? [baseAngle - 0.44, baseAngle - 0.22, baseAngle, baseAngle + 0.22, baseAngle + 0.44]
                 : [baseAngle - 0.14, baseAngle + 0.14];
-            for (const ang of angles) {
-              this.projectiles.push({
-                x: this.bossX,
-                y: this.bossY,
-                vx: Math.cos(ang) * speed,
-                vy: Math.sin(ang) * speed,
-                radius: phase === 3 ? 7.5 : 7,
-                kind: this.realityRef.value,
-                life: 0,
-                maxLife: 3.1,
-              });
+              for (const ang of angles) {
+                this.projectiles.push({
+                  x: this.bossX,
+                  y: this.bossY,
+                  vx: Math.cos(ang) * speed,
+                  vy: Math.sin(ang) * speed,
+                  radius: phase === 3 ? 7.5 : 7,
+                  kind: this.realityRef.value,
+                  life: 0,
+                  maxLife: 3.1,
+                });
+              }
+              this.soundHooks.onTurretFire?.();
+              this.addShake(2.8, -dx / dist, -dy / dist);
             }
-            this.soundHooks.onTurretFire?.();
-            this.addShake(2.6, -dx / dist, -dy / dist);
           }
         }
       }
@@ -729,21 +879,103 @@ export class GameSimulation {
               );
               this.soundHooks.onCrumble?.();
             }
-          } else if (tile === 'SWITCH_PLATE' && !this.crumbleMap.has('__gates_open__')) {
-            this.crumbleMap.set('__gates_open__', {
-              key: '__gates_open__',
-              col: -1,
-              row: -1,
-              state: 'broken',
-              timer: 999999,
-            });
-            this.particles.emitPhaseShiftBurst(
-              c * TILE_SIZE + TILE_SIZE / 2,
-              r * TILE_SIZE + TILE_SIZE / 2,
-              this.realityRef.value
-            );
-            this.addShake(3, 0, -1);
-            this.soundHooks.onCheckpoint?.();
+          } else if (tile === 'SWITCH_PLATE') {
+            const isBossFight = (this.level.id === 'level-16' || this.level.id === 'level-20') && !this.bossDefeated;
+            if (isBossFight) {
+              // In boss arenas, switches ALWAYS stay reusable to stun the boss — they do NOT unlock the exit gate until the boss dies!
+              if (this.bossStunTimer <= 0 && this.bossBeamTimer <= 0) {
+                this.bossStunTimer = 4.0;
+                this.bossBeamTimer = 0.65;
+                this.bossBeamX = this.bossX;
+                this.projectiles = [];
+                this.addShake(7.5, 0, 1);
+                this.particles.emitPhaseShiftBurst(
+                  c * TILE_SIZE + TILE_SIZE / 2,
+                  r * TILE_SIZE + TILE_SIZE / 2,
+                  this.realityRef.value
+                );
+                this.soundHooks.onCheckpoint?.();
+              }
+            } else if (!this.crumbleMap.has('__gates_open__')) {
+              this.crumbleMap.set('__gates_open__', {
+                key: '__gates_open__',
+                col: -1,
+                row: -1,
+                state: 'broken',
+                timer: 999999,
+              });
+              this.particles.emitPhaseShiftBurst(
+                c * TILE_SIZE + TILE_SIZE / 2,
+                r * TILE_SIZE + TILE_SIZE / 2,
+                this.realityRef.value
+              );
+              this.addShake(3, 0, -1);
+              this.soundHooks.onCheckpoint?.();
+            }
+          } else if (tile === 'PULL_RING') {
+            const key = `__ring_${c}_${r}`;
+            const existing = this.crumbleMap.get(key);
+            if (!existing || existing.timer <= 0) {
+              this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 0.45 });
+              this.player.vy = -510;
+              this.player.vx = this.player.facing * Math.max(Math.abs(this.player.vx), 260);
+              this.player.dashAvailable = true;
+              this.player.grounded = false;
+              this.player.squashX = 0.72;
+              this.player.squashY = 1.38;
+              this.addShake(3.2, 0, -1);
+              this.particles.emitPhaseShiftBurst(
+                c * TILE_SIZE + TILE_SIZE / 2,
+                r * TILE_SIZE + TILE_SIZE / 2,
+                this.realityRef.value
+              );
+              this.soundHooks.onBounce?.();
+            }
+          }
+        }
+      }
+    }
+
+    // Tick pull ring cooldown timers
+    for (const cb of this.crumbleMap.values()) {
+      if (cb.key.startsWith('__ring_') && cb.timer > 0) {
+        cb.timer = Math.max(0, cb.timer - dt);
+      }
+    }
+
+    // Cuphead-style Parry / Dash-Deflect on enemy & boss projectiles!
+    // Dashing through (or stomping) any orb shatters it, bounces you up, refills dash & damages bosses!
+    if (!this.player.dead && this.projectiles.length > 0) {
+      const pcx = this.player.x + this.player.w / 2;
+      const pcy = this.player.y + this.player.h / 2;
+      const isParrying = this.player.dashTimer > 0;
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const proj = this.projectiles[i];
+        if (isParrying && Math.hypot(proj.x - pcx, proj.y - pcy) < proj.radius + 22) {
+          this.projectiles.splice(i, 1);
+          this.player.vy = -380;
+          this.player.dashAvailable = true;
+          this.addShake(4, 0, -1);
+          this.particles.emitPhaseShiftBurst(proj.x, proj.y, this.realityRef.value);
+          this.soundHooks.onBounce?.();
+          // Bonus: parrying a boss orb cracks the boss for 1 HP!
+          if (
+            (this.level.id === 'level-16' || this.level.id === 'level-20') &&
+            !this.bossDefeated &&
+            this.bossInvulnTimer <= 0
+          ) {
+            this.bossHp = Math.max(0, this.bossHp - 1);
+            this.bossInvulnTimer = 0.6;
+            this.bossHitFlash = 0.3;
+            if (this.bossHp <= 0) {
+              this.bossDefeated = true;
+              this.projectiles = [];
+              this.addShake(11, 0, 1);
+              this.particles.emitDeathShatter(this.bossX, this.bossY, this.realityRef.value);
+              this.soundHooks.onBossDefeated?.();
+              this.soundHooks.onComplete?.();
+              break;
+            }
           }
         }
       }

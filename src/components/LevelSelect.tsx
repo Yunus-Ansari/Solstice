@@ -18,6 +18,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { SOUNDSCAPE_TRACKS, getTrackById } from '../audio/tracks';
+import { getDailySeed } from '../levels/generator';
 import type {
   GeneratorDifficulty,
   GeneratorTheme,
@@ -279,8 +280,8 @@ const CAMPAIGN_CHAPTERS: ChapterDef[] = [
     glow: 'rgba(255, 209, 102, 0.35)',
     startIndex: 0,
     endIndex: 4,
-    mapX: 12,
-    mapY: 62,
+    mapX: 11,
+    mapY: 54,
   },
   {
     id: 'ch-2',
@@ -292,7 +293,7 @@ const CAMPAIGN_CHAPTERS: ChapterDef[] = [
     startIndex: 4,
     endIndex: 8,
     mapX: 29,
-    mapY: 34,
+    mapY: 45,
   },
   {
     id: 'ch-3',
@@ -304,7 +305,7 @@ const CAMPAIGN_CHAPTERS: ChapterDef[] = [
     startIndex: 8,
     endIndex: 12,
     mapX: 47,
-    mapY: 60,
+    mapY: 54,
   },
   {
     id: 'ch-4',
@@ -316,20 +317,19 @@ const CAMPAIGN_CHAPTERS: ChapterDef[] = [
     startIndex: 12,
     endIndex: 16,
     mapX: 65,
-    mapY: 30,
+    mapY: 45,
   },
   {
     id: 'ch-5',
     roman: 'V',
     title: 'Hollow Underworld',
-    realm: 'Subterranean Cavern · 17',
+    realm: 'Subterranean Caverns · 17–20',
     accent: '#2DD4BF',
     glow: 'rgba(45, 212, 191, 0.4)',
     startIndex: 16,
-    endIndex: 17,
-    mapX: 82,
-    mapY: 58,
-    isPreview: true,
+    endIndex: 20,
+    mapX: 83,
+    mapY: 54,
   },
 ];
 
@@ -426,9 +426,9 @@ export function LevelSelect({
       {/* VIEW 1: TRUE GAME WORLD MAP (Star-Chart Constellation Path — zero Netflix cards!) */}
       {view.kind === 'map' && (
         <div className="relative z-10 flex flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 py-6 sm:px-8 lg:flex-row lg:items-center lg:gap-8">
-          {/* Constellation Star-Chart */}
+          {/* Constellation Star-Chart — scales up generously on large desktop monitors, compact on small screens */}
           <div className="relative flex min-h-[260px] flex-1 flex-col justify-center">
-            <div className="relative mx-auto h-[260px] w-full max-w-[780px] sm:h-[340px]">
+            <div className="relative mx-auto h-[260px] w-full max-w-[780px] sm:h-[340px] lg:h-[460px] lg:max-w-[1040px] xl:h-[520px] xl:max-w-[1160px]">
               {/* Winding Constellation SVG Path */}
               <svg
                 className="pointer-events-none absolute inset-0 h-full w-full"
@@ -444,7 +444,7 @@ export function LevelSelect({
                   </linearGradient>
                 </defs>
                 <path
-                  d="M 12 62 C 20 62, 22 34, 29 34 C 37 34, 40 60, 47 60 C 55 60, 58 30, 65 30 C 73 30, 75 58, 82 58 L 93 40"
+                  d="M 11 54 C 20 54, 21 45, 29 45 C 37 45, 39 54, 47 54 C 55 54, 57 45, 65 45 C 73 45, 75 54, 83 54 L 94 46"
                   fill="none"
                   stroke="url(#solstice-path-grad)"
                   strokeWidth="0.6"
@@ -473,10 +473,10 @@ export function LevelSelect({
                       left: `${chapter.mapX}%`,
                       top: `${chapter.mapY}%`,
                     }}
-                    className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-2 outline-none"
+                    className="gp-world-node group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-2 rounded-full outline-none focus:outline-none"
                   >
                     <span
-                      className={`relative flex h-12 w-12 items-center justify-center rounded-full border-2 font-display text-base font-bold transition duration-200 sm:h-16 sm:w-16 sm:text-xl ${
+                      className={`gp-world-medallion relative flex h-12 w-12 items-center justify-center rounded-full border-2 font-display text-base font-bold transition duration-200 sm:h-16 sm:w-16 sm:text-xl lg:h-20 lg:w-20 lg:text-2xl ${
                         isSelected ? 'scale-115' : 'hover:scale-110'
                       }`}
                       style={{
@@ -511,7 +511,7 @@ export function LevelSelect({
 
               {/* Future Locked VI Node */}
               <div
-                style={{ left: '93%', top: '40%' }}
+                style={{ left: '94%', top: '46%' }}
                 className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1.5 opacity-55"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-white/30 bg-[#0A0E1F]/80 text-[#C4B5FD] sm:h-12 sm:w-12">
@@ -523,8 +523,23 @@ export function LevelSelect({
               </div>
             </div>
 
-            {/* Bottom Utility Mode Pills (Random & Custom) */}
+            {/* Bottom Utility Mode Pills (Daily, Random & Custom) */}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  onGenerateRandom({
+                    difficulty: 'balanced',
+                    theme: 'mixed',
+                    seed: getDailySeed(),
+                    size: 'scrolling',
+                  })
+                }
+                className="flex items-center gap-2 rounded-full border border-[#FFD166]/40 bg-[#2A1F14]/85 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#FFD166] shadow-lg transition hover:border-[#FFD166]/80 hover:bg-[#3A2B18]"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Daily Trial ({getDailySeed()})
+              </button>
               <button
                 type="button"
                 onClick={() => setView({ kind: 'random' })}
@@ -545,7 +560,7 @@ export function LevelSelect({
           </div>
 
           {/* Crisp 16:9 Selected Chapter Inspection Panel (ZERO stretching!) */}
-          <aside className="mx-auto w-full max-w-md shrink-0 rounded-3xl border border-white/12 bg-[#0D1124]/92 p-5 shadow-2xl backdrop-blur-md lg:mx-0 lg:w-[370px]">
+          <aside className="mx-auto w-full max-w-md shrink-0 rounded-3xl border border-white/12 bg-[#0D1124]/92 p-5 shadow-2xl backdrop-blur-md lg:mx-0 lg:w-[400px] xl:w-[430px] lg:p-6">
             <ChapterPreviewThumb level={selectedSlice[0]} />
 
             <div className="mt-4 flex items-center justify-between gap-2">

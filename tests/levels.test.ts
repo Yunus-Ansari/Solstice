@@ -8,8 +8,8 @@ import {
 import { analyzeLevelReachability } from '../src/levels/validator';
 
 describe('SOLSTICE campaign levels & schema', () => {
-  it('contains 17 handcrafted levels (all grand scrolling worlds) with valid structure', () => {
-    expect(CAMPAIGN_LEVELS.length).toBe(17);
+  it('contains 20 handcrafted levels (all grand scrolling worlds) with valid structure', () => {
+    expect(CAMPAIGN_LEVELS.length).toBe(20);
     for (const lvl of CAMPAIGN_LEVELS) {
       const res = validateLevel(lvl);
       expect(res.valid, `${lvl.name}: ${res.errors.join(', ')}`).toBe(true);

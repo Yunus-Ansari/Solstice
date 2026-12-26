@@ -152,6 +152,15 @@ export const STORY_NPCS: StoryNpcDef[] = [
     chapter: 'CHAPTER V · UNDERWORLD',
     line: 'Below the ruins sleep forgotten tunnels. Drop deep—secrets wait underground.',
   },
+  {
+    levelId: 'level-20',
+    kind: 'monolith',
+    name: 'Abyssal Monolith',
+    anchor: 'spawn',
+    offsetCols: -1.2,
+    chapter: 'BOSS · TIDE LEVIATHAN',
+    line: 'Freeze the abyss beneath your feet and strike the Leviathan core.',
+  },
 ];
 
 export function getNpcsForLevel(levelId: string): StoryNpcDef[] {

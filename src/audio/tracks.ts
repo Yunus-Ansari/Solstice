@@ -215,8 +215,36 @@ export const SOUNDSCAPE_TRACKS: SoundscapeTrack[] = [
   },
 ];
 
+/**
+ * Dedicated intense procedural Boss Battle theme (0 KB audio asset!)
+ * Plays ONLY during boss fights — deep pulsing D minor + dramatic ticking energy!
+ */
+export const BOSS_BATTLE_TRACK: SoundscapeTrack = {
+  id: 'boss-battle',
+  name: 'Sovereign Eclipse',
+  mood: 'Intense dual-reality boss battle',
+  accent: '#FB7185',
+  unlockHint: 'Boss Arena Finale',
+  sourceLevelId: null,
+  solarCutoff: 1450,
+  eclipseCutoff: 1150,
+  // Dramatic driving D minor -> Bb -> Gm -> A tension
+  chordProgression: [
+    [146.83, 220.0, 293.66, 349.23],
+    [116.54, 174.61, 233.08, 293.66],
+    [196.0, 233.08, 293.66, 392.0],
+    [110.0, 164.81, 220.0, 277.18],
+  ],
+  chordHoldMs: 3600,
+  reverbSend: 0.28,
+  melodyNotes: [293.66, 349.23, 440.0, 466.16, 440.0, 329.63],
+  melodyIntervalMs: 420,
+  melodyWave: 'triangle',
+};
+
 export const DEFAULT_TRACK_ID = 'dawn-sanctum';
 
 export function getTrackById(id: string): SoundscapeTrack {
+  if (id === BOSS_BATTLE_TRACK.id) return BOSS_BATTLE_TRACK;
   return SOUNDSCAPE_TRACKS.find((t) => t.id === id) ?? SOUNDSCAPE_TRACKS[0];
 }

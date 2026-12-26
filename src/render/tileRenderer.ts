@@ -116,12 +116,51 @@ export function drawTiles(
       } else if (tile === 'SWITCH_PLATE') {
         const active = Boolean(crumbleMap?.has('__gates_open__'));
         drawSwitchPlate(ctx, c * TILE_SIZE, r * TILE_SIZE, active, time, isThumb);
+      } else if (tile === 'PULL_RING') {
+        drawPullRing(ctx, c * TILE_SIZE, r * TILE_SIZE, reality, time, isThumb);
       } else if (
         (tile === 'SOLAR_SOLID' && reality === 'solar') ||
         (tile === 'ECLIPSE_SOLID' && reality === 'eclipse')
       ) {
         drawActiveRealitySolid(ctx, level, c, r, pal, reality, isThumb);
       }
+    }
+  }
+
+  // Pass 3.5: Subtle glowing tether connecting SWITCH_PLATE (D) -> LOCKED_GATE (G) so players instantly see the link!
+  if (!isThumb) {
+    const switches: Array<{ x: number; y: number }> = [];
+    const gates: Array<{ x: number; y: number }> = [];
+    for (let r = 0; r < level.rows; r++) {
+      for (let c = 0; c < level.cols; c++) {
+        if (level.tiles[r][c] === 'SWITCH_PLATE') {
+          switches.push({ x: c * TILE_SIZE + TILE_SIZE / 2, y: r * TILE_SIZE + TILE_SIZE - 8 });
+        } else if (level.tiles[r][c] === 'LOCKED_GATE') {
+          gates.push({ x: c * TILE_SIZE + TILE_SIZE / 2, y: r * TILE_SIZE + TILE_SIZE / 2 });
+        }
+      }
+    }
+    if (switches.length > 0 && gates.length > 0) {
+      const open = Boolean(crumbleMap?.has('__gates_open__'));
+      const targetGate = gates[Math.floor(gates.length / 2)];
+      ctx.save();
+      ctx.strokeStyle = open ? '#34D399' : '#FFD166';
+      ctx.globalAlpha = open ? 0.16 : 0.22 + 0.12 * Math.sin(time * 3.5);
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -time * 22;
+      for (const sw of switches) {
+        ctx.beginPath();
+        ctx.moveTo(sw.x, sw.y);
+        ctx.quadraticCurveTo(
+          (sw.x + targetGate.x) / 2,
+          Math.min(sw.y, targetGate.y) - 48,
+          targetGate.x,
+          targetGate.y
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 
@@ -991,30 +1030,58 @@ function drawBreakableWall(
   isThumb: boolean
 ): void {
   const crackGlow = reality === 'solar' ? '#FFD166' : '#38F2E6';
-  const pulse = isThumb ? 0.65 : 0.45 + 0.35 * Math.sin(time * 3.8 + x * 0.05);
+  const pulse = isThumb ? 0.72 : 0.55 + 0.35 * Math.sin(time * 3.8 + y * 0.06);
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.fillStyle = '#2A2334';
-  ctx.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-  ctx.strokeStyle = 'rgba(255,243,214,0.18)';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(1.5, 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
 
-  // Glowing fault lines signaling "dash through me!"
+  // Heavy chiseled dark monolith
+  const grad = ctx.createLinearGradient(0, 0, TILE_SIZE, TILE_SIZE);
+  grad.addColorStop(0, '#362D42');
+  grad.addColorStop(1, '#1C1726');
+  ctx.fillStyle = grad;
+  ctx.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
+
+  // Recessed stone bevel
+  ctx.strokeStyle = 'rgba(255,243,214,0.22)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(2, 2, TILE_SIZE - 4, TILE_SIZE - 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(5, 5, TILE_SIZE - 10, TILE_SIZE - 10);
+
+  // Glowing inner core fissure (unmistakable "dash to shatter!" signifier)
+  if (!isThumb) {
+    const cg = ctx.createRadialGradient(16, 16, 1, 16, 16, 14);
+    cg.addColorStop(0, reality === 'solar' ? 'rgba(255,209,102,0.32)' : 'rgba(56,242,230,0.32)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+  }
+
   ctx.strokeStyle = crackGlow;
   ctx.globalAlpha = pulse;
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(6, 2);
-  ctx.lineTo(14, 12);
-  ctx.lineTo(9, 22);
-  ctx.lineTo(17, 30);
-  ctx.moveTo(14, 12);
-  ctx.lineTo(25, 16);
-  ctx.moveTo(18, 4);
-  ctx.lineTo(23, 15);
+  ctx.moveTo(5, 4);
+  ctx.lineTo(13, 13);
+  ctx.lineTo(19, 19);
+  ctx.lineTo(27, 28);
+  ctx.moveTo(26, 5);
+  ctx.lineTo(18, 14);
+  ctx.lineTo(13, 18);
+  ctx.lineTo(6, 27);
   ctx.stroke();
+
+  // Bright diamond fracture node at center
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#FFF7DF';
+  ctx.beginPath();
+  ctx.moveTo(16, 12.5);
+  ctx.lineTo(19.5, 16);
+  ctx.lineTo(16, 19.5);
+  ctx.lineTo(12.5, 16);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1029,19 +1096,51 @@ function drawSwitchPlate(
   ctx.save();
   ctx.translate(x, y);
   const color = active ? '#34D399' : '#FFD166';
-  const h = active ? 4 : 8;
+  const h = active ? 3 : 8;
 
-  // Base housing
-  ctx.fillStyle = '#1E1B2B';
-  ctx.fillRect(3, TILE_SIZE - 5, TILE_SIZE - 6, 5);
-  // Depressible glowing plate
+  // Soft vertical beacon beam hinting interactive switch
+  if (!isThumb) {
+    const bg = ctx.createLinearGradient(0, TILE_SIZE - 8, 0, TILE_SIZE - 42);
+    bg.addColorStop(0, active ? 'rgba(52,211,153,0.28)' : 'rgba(255,209,102,0.32)');
+    bg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(6, TILE_SIZE - 42, TILE_SIZE - 12, 34);
+  }
+
+  // Beveled dark temple pedestal base
+  ctx.fillStyle = '#1E1A2D';
+  ctx.beginPath();
+  ctx.moveTo(2, TILE_SIZE);
+  ctx.lineTo(5, TILE_SIZE - 6);
+  ctx.lineTo(TILE_SIZE - 5, TILE_SIZE - 6);
+  ctx.lineTo(TILE_SIZE - 2, TILE_SIZE);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,243,214,0.25)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Glowing pressure rune pad
   ctx.fillStyle = color;
-  ctx.fillRect(5, TILE_SIZE - 5 - h, TILE_SIZE - 10, h);
+  ctx.beginPath();
+  ctx.roundRect(6, TILE_SIZE - 6 - h, TILE_SIZE - 12, h, 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.globalAlpha = active ? 0.55 : 0.7;
+  ctx.fillRect(9, TILE_SIZE - 6 - h + 1, TILE_SIZE - 18, 1.5);
 
   if (!isThumb && !active) {
-    ctx.globalAlpha = 0.35 + 0.25 * Math.sin(time * 4);
+    // Floating key-diamond icon directly above the switch
+    const bob = Math.sin(time * 4.2) * 2;
+    ctx.globalAlpha = 0.85;
     ctx.fillStyle = color;
-    ctx.fillRect(7, TILE_SIZE - 5 - h - 4, TILE_SIZE - 14, 3);
+    ctx.beginPath();
+    ctx.moveTo(16, 10 + bob);
+    ctx.lineTo(20, 14 + bob);
+    ctx.lineTo(16, 18 + bob);
+    ctx.lineTo(12, 14 + bob);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -1057,40 +1156,119 @@ function drawLockedGate(
   ctx.save();
   ctx.translate(x, y);
   if (open) {
-    // Open frame brackets showing unlocked state
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(2, 2, TILE_SIZE - 4, TILE_SIZE - 4);
+    // Sleek open emerald archway posts
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.25)';
+    ctx.fillRect(2, 0, 3, TILE_SIZE);
+    ctx.fillRect(TILE_SIZE - 5, 0, 3, TILE_SIZE);
     ctx.restore();
     return;
   }
 
-  ctx.fillStyle = '#191426';
-  ctx.fillRect(4, 0, TILE_SIZE - 8, TILE_SIZE);
-  ctx.strokeStyle = '#FFD166';
-  ctx.lineWidth = 1.6;
-  ctx.strokeRect(4.5, 0.5, TILE_SIZE - 9, TILE_SIZE - 1);
+  // Translucent amber energy field
+  const shimmer = isThumb ? 0.22 : 0.16 + 0.1 * Math.sin(time * 4.5 + y * 0.08);
+  ctx.fillStyle = `rgba(255, 209, 102, ${shimmer})`;
+  ctx.fillRect(5, 0, TILE_SIZE - 10, TILE_SIZE);
 
-  // Vertical energy bars
-  const glow = isThumb ? 0.7 : 0.55 + 0.3 * Math.sin(time * 4.2);
-  ctx.strokeStyle = `rgba(255, 209, 102, ${glow})`;
+  // Heavy iron outer posts
+  ctx.fillStyle = '#252036';
+  ctx.fillRect(2, 0, 5, TILE_SIZE);
+  ctx.fillRect(TILE_SIZE - 7, 0, 5, TILE_SIZE);
+  ctx.strokeStyle = 'rgba(255, 209, 102, 0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(2.5, 0.5, 4, TILE_SIZE - 1);
+  ctx.strokeRect(TILE_SIZE - 6.5, 0.5, 4, TILE_SIZE - 1);
+
+  // Glowing horizontal seal bars
+  ctx.strokeStyle = '#FFD166';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(11, 2);
-  ctx.lineTo(11, TILE_SIZE - 2);
-  ctx.moveTo(21, 2);
-  ctx.lineTo(21, TILE_SIZE - 2);
+  ctx.moveTo(7, 8);
+  ctx.lineTo(TILE_SIZE - 7, 8);
+  ctx.moveTo(7, 16);
+  ctx.lineTo(TILE_SIZE - 7, 16);
+  ctx.moveTo(7, 24);
+  ctx.lineTo(TILE_SIZE - 7, 24);
   ctx.stroke();
 
-  // Lock diamond in center
-  ctx.fillStyle = '#FFD166';
+  // Matching lock diamond emblem (pairs visually with the Switch Plate!)
+  ctx.fillStyle = '#141122';
+  ctx.strokeStyle = '#FFD166';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.moveTo(16, 11);
-  ctx.lineTo(20, 16);
-  ctx.lineTo(16, 21);
-  ctx.lineTo(12, 16);
+  ctx.moveTo(16, 10);
+  ctx.lineTo(22, 16);
+  ctx.lineTo(16, 22);
+  ctx.lineTo(10, 16);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#FFD166';
+  ctx.beginPath();
+  ctx.arc(16, 16, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPullRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  reality: Reality,
+  time: number,
+  isThumb: boolean
+): void {
+  const cx = x + TILE_SIZE / 2;
+  const cy = y + TILE_SIZE / 2 + (isThumb ? 0 : Math.sin(time * 3.8 + x * 0.04) * 2.2);
+  const accent = reality === 'solar' ? '#FFD166' : '#38F2E6';
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  if (!isThumb) {
+    // Soft radial celestial halo
+    const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 20);
+    glow.addColorStop(0, reality === 'solar' ? 'rgba(255,209,102,0.38)' : 'rgba(56,242,230,0.38)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 20, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer rotating dashed astrolabe orbit
+    ctx.save();
+    ctx.rotate(time * 1.4);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Primary glowing ring
+  ctx.fillStyle = 'rgba(10, 14, 30, 0.72)';
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp double upward boost chevron
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 1.9;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-4, 1);
+  ctx.lineTo(0, -3.5);
+  ctx.lineTo(4, 1);
+  ctx.moveTo(-3, 5);
+  ctx.lineTo(0, 1.5);
+  ctx.lineTo(3, 5);
+  ctx.stroke();
   ctx.restore();
 }
 

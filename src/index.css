@@ -82,12 +82,25 @@
   }
 }
 
-/* Crisp glowing focus indicator when navigating menus with a controller */
+/* Unmistakable circular glow ring for World Map chapter nodes when focused with a controller */
+.gp-world-node.gp-focus {
+  box-shadow: none !important;
+  outline: none !important;
+}
+.gp-world-node.gp-focus .gp-world-medallion {
+  transform: scale(1.18) !important;
+  box-shadow:
+    0 0 0 4px #FFFFFF,
+    0 0 0 9px rgba(56, 242, 230, 0.55),
+    0 0 36px rgba(56, 242, 230, 0.85) !important;
+}
 .gp-focus {
-  outline: 2px solid #38F2E6 !important;
-  outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(56, 242, 230, 0.25), 0 0 18px rgba(255, 209, 102, 0.35) !important;
-  transition: box-shadow 120ms ease, outline-color 120ms ease;
+  outline: none !important;
+  box-shadow:
+    0 0 0 2.5px rgba(56, 242, 230, 0.9),
+    0 0 0 6px rgba(56, 242, 230, 0.2),
+    0 0 22px rgba(255, 209, 102, 0.35) !important;
+  transition: box-shadow 140ms ease, transform 140ms ease;
 }
 
 /* Unified Solstice Modal Design System — clean borders, generous spacing, zero clutter */
