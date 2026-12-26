@@ -462,20 +462,30 @@ export class SolsticeRenderer {
           ? '#FFD166'
           : '#A5F3FC';
 
-      // Unique Tide Leviathan coiled sea-serpent tail segments behind head!
+      // Unique Tide Leviathan seamless coiled sea-serpent body behind head!
       if (isLeviathan && sim.bossState !== 'dying') {
-        for (let seg = 4; seg >= 1; seg--) {
-          const sx = bx + seg * 26 * Math.cos(time * 1.4);
-          const sy = by + seg * 16 + Math.sin(time * 3.8 + seg * 0.9) * 14;
-          const r = 20 - seg * 3;
+        const dirSign = sim.player.x < bx ? 1 : -1;
+        for (let seg = 5; seg >= 1; seg--) {
+          const sx = bx + dirSign * seg * 24;
+          const sy = by + seg * 8 + Math.sin(time * 4.2 + seg * 0.85) * 16;
+          const r = 22 - seg * 2.5;
           ctx.save();
-          ctx.fillStyle = reality === 'eclipse' ? '#1E3A5F' : '#0F3D40';
-          ctx.strokeStyle = reality === 'eclipse' ? '#7DD3FC' : '#2DD4BF';
+          // Connecting armor plate
+          ctx.fillStyle = sim.bossStunTimer > 0 ? '#1E3A5F' : '#0B363A';
+          ctx.strokeStyle = sim.bossStunTimer > 0 ? '#93C5FD' : '#2DD4BF';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(sx, sy, r, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          // Dorsal glowing fin spine
+          ctx.fillStyle = sim.bossStunTimer > 0 ? '#BAE6FD' : '#38F2E6';
+          ctx.beginPath();
+          ctx.moveTo(sx - 4, sy - r + 2);
+          ctx.lineTo(sx + dirSign * 6, sy - r - 9);
+          ctx.lineTo(sx + 6, sy - r + 2);
+          ctx.closePath();
+          ctx.fill();
           ctx.restore();
         }
       }
@@ -531,68 +541,157 @@ export class SolsticeRenderer {
         ctx.restore();
       }
 
-      // Sweeping shadowy eclipse wing tendrils
-      ctx.fillStyle = reality === 'solar' ? '#2A1018' : '#0B162C';
-      for (const side of [-1, 1]) {
-        const flap = Math.sin(time * 2.8) * 10;
+      if (isLeviathan) {
+        // Unique Tide Leviathan — fierce emerald/cyan SEA-SERPENT DRAGON HEAD (zero eyeball, zero sun spikes!)
+        const frozen = reality === 'eclipse';
+        const bodyFill = sim.bossHitFlash > 0 ? '#FFF7DF' : frozen ? '#1B3B5A' : '#0E4246';
+        const crestColor = sim.bossHitFlash > 0 ? '#FFFFFF' : frozen ? '#93C5FD' : '#2DD4BF';
+        const jawOpen = 4 + chargeT * 8;
+
+        // Pulsing abyssal aura
+        const auraR = 48 + Math.sin(time * 4) * 4 + chargeT * 16;
+        const auraGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, auraR);
+        auraGrad.addColorStop(0, frozen ? 'rgba(125,211,252,0.42)' : 'rgba(45,212,191,0.42)');
+        auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = auraGrad;
         ctx.beginPath();
-        ctx.moveTo(side * 10, -8);
-        ctx.quadraticCurveTo(side * 56, -24 + flap, side * 78, 8 + flap * 0.6);
-        ctx.quadraticCurveTo(side * 42, 16, side * 12, 16);
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Face toward the player
+        const facing = sim.player.x < bx ? -1 : 1;
+        ctx.save();
+        ctx.scale(facing, 1);
+
+        // Sweeping back dorsal crest fins & horns
+        ctx.fillStyle = crestColor;
+        ctx.beginPath();
+        ctx.moveTo(-6, -16);
+        ctx.lineTo(-34, -36 + Math.sin(time * 4) * 3);
+        ctx.lineTo(-18, -12);
+        ctx.lineTo(-42, -16 + Math.sin(time * 4 + 1) * 3);
+        ctx.lineTo(-16, -2);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = accent;
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 1.4;
+
+        // Upper armored serpent head & snout
+        ctx.fillStyle = bodyFill;
+        ctx.strokeStyle = crestColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-24, -14);
+        ctx.lineTo(14, -18);
+        ctx.lineTo(34, -4);
+        ctx.lineTo(26, 4);
+        ctx.lineTo(-22, 6);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
 
-      // Pulsing threat aura (swells brighter during charge telegraph!)
-      const auraR = 46 + Math.sin(time * 4) * 4 + chargeT * 18;
-      const auraGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, auraR);
-      auraGrad.addColorStop(0, charging ? `${accent}AA` : `${accent}44`);
-      auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = auraGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Counter-rotating jagged outer crown blades
-      ctx.save();
-      ctx.rotate(time * 0.9);
-      ctx.fillStyle = gold;
-      for (let i = 0; i < 8; i++) {
-        ctx.rotate(Math.PI / 4);
+        // Articulated lower jaw with sharp fangs
         ctx.beginPath();
-        ctx.moveTo(-4, -26);
-        ctx.lineTo(0, -39 - (charging ? chargeT * 6 : 0));
-        ctx.lineTo(4, -26);
+        ctx.moveTo(-18, 6);
+        ctx.lineTo(24, 6 + jawOpen);
+        ctx.lineTo(18, 16 + jawOpen);
+        ctx.lineTo(-20, 14);
         ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+
+        // 4 gleaming white fangs
+        ctx.fillStyle = '#FFFFFF';
+        for (const fx of [4, 14, 22]) {
+          ctx.beginPath();
+          ctx.moveTo(fx, 4);
+          ctx.lineTo(fx + 3, 10);
+          ctx.lineTo(fx + 6, 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.moveTo(10, 6 + jawOpen);
+        ctx.lineTo(13, jawOpen);
+        ctx.lineTo(16, 6 + jawOpen);
+        ctx.closePath();
+        ctx.fill();
+
+        // Fierce slanted serpent eye (icy crystalline when frozen in Eclipse!)
+        ctx.fillStyle = charging ? '#FFFFFF' : frozen ? '#BAE6FD' : '#FFD166';
+        ctx.beginPath();
+        ctx.moveTo(2, -11);
+        ctx.lineTo(16, -9);
+        ctx.lineTo(12, -3);
+        ctx.lineTo(4, -5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#07111C';
+        ctx.fillRect(9, -9, 2.5, 5);
+
+        ctx.restore();
+      } else {
+        // Unique Eclipse Sovereign — sweeping shadowy wings + golden solar blades + slit eye
+        ctx.fillStyle = reality === 'solar' ? '#2A1018' : '#0B162C';
+        for (const side of [-1, 1]) {
+          const flap = Math.sin(time * 2.8) * 10;
+          ctx.beginPath();
+          ctx.moveTo(side * 10, -8);
+          ctx.quadraticCurveTo(side * 56, -24 + flap, side * 78, 8 + flap * 0.6);
+          ctx.quadraticCurveTo(side * 42, 16, side * 12, 16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        // Pulsing threat aura (swells brighter during charge telegraph!)
+        const auraR = 46 + Math.sin(time * 4) * 4 + chargeT * 18;
+        const auraGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, auraR);
+        auraGrad.addColorStop(0, charging ? `${accent}AA` : `${accent}44`);
+        auraGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = auraGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Counter-rotating jagged outer crown blades
+        ctx.save();
+        ctx.rotate(time * 0.9);
+        ctx.fillStyle = gold;
+        for (let i = 0; i < 8; i++) {
+          ctx.rotate(Math.PI / 4);
+          ctx.beginPath();
+          ctx.moveTo(-4, -26);
+          ctx.lineTo(0, -39 - (charging ? chargeT * 6 : 0));
+          ctx.lineTo(4, -26);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Inner obsidian sovereign armored shell
+        ctx.fillStyle = sim.bossHitFlash > 0 ? '#FFF3D6' : '#090915';
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = gold;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Fierce glowing slit eye tracking the player (flares white right before firing!)
+        const lookX = Math.sign(sim.player.x - bx) * 4.5;
+        const lookY = Math.max(-3, Math.min(3, (sim.player.y - by) * 0.015));
+        ctx.fillStyle = charging ? '#FFFFFF' : accent;
+        ctx.beginPath();
+        ctx.ellipse(lookX, lookY, 11 + chargeT * 3, 3.8 + chargeT * 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#05050D';
+        ctx.beginPath();
+        ctx.ellipse(lookX, lookY, 2.2, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.restore();
-
-      // Inner obsidian sovereign armored shell
-      ctx.fillStyle = sim.bossHitFlash > 0 ? '#FFF3D6' : '#090915';
-      ctx.beginPath();
-      ctx.arc(0, 0, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = gold;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      // Fierce glowing slit eye tracking the player (flares white right before firing!)
-      const lookX = Math.sign(sim.player.x - bx) * 4.5;
-      const lookY = Math.max(-3, Math.min(3, (sim.player.y - by) * 0.015));
-      ctx.fillStyle = charging ? '#FFFFFF' : accent;
-      ctx.beginPath();
-      ctx.ellipse(lookX, lookY, 11 + chargeT * 3, 3.8 + chargeT * 2.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#05050D';
-      ctx.beginPath();
-      ctx.ellipse(lookX, lookY, 2.2, 3.2, 0, 0, Math.PI * 2);
-      ctx.fill();
 
       ctx.restore();
     }

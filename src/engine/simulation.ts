@@ -641,8 +641,7 @@ export class GameSimulation {
     const isBossLevel = this.level.id === 'level-16' || this.level.id === 'level-20';
     if (isBossLevel && this.bossState === 'intro') {
       this.bossIntroTimer -= dt;
-      const worldW = this.level.cols * TILE_SIZE;
-      const arenaCenterX = this.level.id === 'level-16' ? 71 * TILE_SIZE : worldW - 14 * TILE_SIZE;
+      const arenaCenterX = this.level.id === 'level-16' ? 71 * TILE_SIZE : 60 * TILE_SIZE;
       const p = 1 - Math.max(0, this.bossIntroTimer / 1.6);
       this.bossX = arenaCenterX;
       // Sovereign descends from sky; Leviathan erupts from abyss!
@@ -696,17 +695,16 @@ export class GameSimulation {
     // Multi-phase Arena boss fights in Level 16 (Eclipse Sovereign) & Level 20 (Tide Leviathan)!
     // Boss waits inside its dedicated final Arena — seals LEFT & RIGHT sides until defeated!
     if (isBossLevel && !this.player.dead && !this.bossDefeated) {
-      const worldW = this.level.cols * TILE_SIZE;
       const isLeviathan = this.level.id === 'level-20';
-      const arenaCenterX = isLeviathan ? worldW - 14 * TILE_SIZE : 71 * TILE_SIZE;
-      const arenaTriggerX = isLeviathan ? worldW - 26 * TILE_SIZE : 60 * TILE_SIZE;
+      const arenaCenterX = isLeviathan ? 60 * TILE_SIZE : 71 * TILE_SIZE;
+      const arenaTriggerX = isLeviathan ? 47 * TILE_SIZE : 60 * TILE_SIZE;
       const inArena = this.bossIntroTriggered || this.player.x >= arenaTriggerX;
 
       if (inArena && !this.bossIntroTriggered) {
         this.bossIntroTriggered = true;
         this.bossState = 'intro';
         this.bossIntroTimer = 1.6;
-        this.bossArenaLeftX = isLeviathan ? worldW - 27 * TILE_SIZE : 59 * TILE_SIZE;
+        this.bossArenaLeftX = isLeviathan ? 46 * TILE_SIZE : 59 * TILE_SIZE;
         this.bossX = arenaCenterX;
         this.bossY = isLeviathan ? 540 : -60;
         this.addShake(10, 1, 0.5);
@@ -740,20 +738,28 @@ export class GameSimulation {
           }
         }
 
-        // Tide Leviathan unique counterplay: shifting into Eclipse freezes it stunned!
-        const leviathanFrozen = isLeviathan && this.realityRef.value === 'eclipse';
-        const stunned = this.bossStunTimer > 0 || leviathanFrozen;
+        // Both bosses fight actively! Hit an Arena SWITCH_PLATE to crack shield & stun for 4s!
+        const stunned = this.bossStunTimer > 0;
         const phase = this.bossHp <= 2 ? 3 : this.bossHp <= 4 ? 2 : 1;
-        const hoverSpeed = phase === 3 ? 1.3 : phase === 2 ? 0.95 : 0.72;
-        const dipY = stunned
-          ? 165 + Math.sin(this.time * 12) * 3
-          : isLeviathan
-          ? 125 + Math.sin(this.time * 2.1) * 48
-          : Math.sin(this.time * 1.45 * (1 + (phase - 1) * 0.25)) * (phase === 3 ? 38 : 26);
+        const hoverSpeed = phase === 3 ? 1.45 : phase === 2 ? 1.1 : 0.85;
         if (!stunned) {
-          this.bossX = arenaCenterX + Math.sin(this.time * hoverSpeed) * (isLeviathan ? 175 : 145);
+          if (isLeviathan) {
+            // Tide Leviathan weaves & lunges aggressively across the flooded arena!
+            const lungeCycle = this.bossAttackIndex % 3 === 1 && this.bossFireTimer < 0.7;
+            const lungeTarget = lungeCycle ? this.player.x : arenaCenterX + Math.sin(this.time * hoverSpeed) * 210;
+            this.bossX += (lungeTarget - this.bossX) * Math.min(1, dt * (lungeCycle ? 5.2 : 3.2));
+            const targetY = lungeCycle ? 340 : 210 + Math.sin(this.time * 2.4) * 70;
+            this.bossY += (targetY - this.bossY) * Math.min(1, dt * 3.8);
+          } else {
+            // Eclipse Sovereign glides high in regal arcs above the arena!
+            const dipY = Math.sin(this.time * 1.45 * (1 + (phase - 1) * 0.25)) * (phase === 3 ? 38 : 26);
+            this.bossX = arenaCenterX + Math.sin(this.time * hoverSpeed) * 155;
+            this.bossY = 120 + dipY;
+          }
+        } else {
+          // Stunned: sinks low & shudders right in easy strike range!
+          this.bossY += (285 - this.bossY) * Math.min(1, dt * 6);
         }
-        this.bossY = 120 + dipY;
 
         if (this.bossInvulnTimer > 0) this.bossInvulnTimer -= dt;
         if (this.bossHitFlash > 0) this.bossHitFlash -= dt;
@@ -795,23 +801,31 @@ export class GameSimulation {
             const dx = pcx - this.bossX;
             const dy = pcy - this.bossY;
             const dist = Math.hypot(dx, dy) || 1;
-            // Sovereign Phase II/III occasionally fires a telegraphed horizontal Solar Laser!
+            // Sovereign Phase II/III fires telegraphed horizontal Solar Laser!
             if (!isLeviathan && phase >= 2 && this.bossAttackIndex % 3 === 0) {
               this.bossLaserTelegraphTimer = 0.75;
               this.bossLaserY = Math.max(180, Math.min(410, pcy));
-            } else if (dist < 720) {
+            } else if (dist < 760) {
               const baseAngle = Math.atan2(dy, dx);
               const speed = phase === 3 ? 255 : phase === 2 ? 235 : 215;
-              const angles = isLeviathan
-                ? // Leviathan shoots low sweeping tide waves
-                  [baseAngle - 0.18, baseAngle, baseAngle + 0.18]
-                : phase === 1
-                ? [baseAngle]
-                : phase === 2
-                ? [baseAngle - 0.24, baseAngle, baseAngle + 0.24]
-                : this.bossAttackIndex % 2 === 0
-                ? [baseAngle - 0.44, baseAngle - 0.22, baseAngle, baseAngle + 0.22, baseAngle + 0.44]
-                : [baseAngle - 0.14, baseAngle + 0.14];
+              let angles: number[];
+              if (isLeviathan) {
+                // Leviathan alternates: 4-bolt crescent water spray vs rising geyser fan!
+                angles =
+                  this.bossAttackIndex % 2 === 0
+                    ? [baseAngle - 0.36, baseAngle - 0.12, baseAngle + 0.12, baseAngle + 0.36]
+                    : [-Math.PI * 0.75, -Math.PI * 0.55, -Math.PI * 0.35];
+              } else if (this.bossAttackIndex % 4 === 0 && phase >= 2) {
+                // Sovereign radial 6-bolt Corona Burst!
+                angles = [0, 1, 2, 3, 4, 5].map((k) => (k * Math.PI * 2) / 6 + this.time * 0.3);
+              } else {
+                angles =
+                  phase === 1
+                    ? [baseAngle]
+                    : phase === 2
+                    ? [baseAngle - 0.24, baseAngle, baseAngle + 0.24]
+                    : [baseAngle - 0.38, baseAngle - 0.18, baseAngle, baseAngle + 0.18, baseAngle + 0.38];
+              }
               for (const ang of angles) {
                 this.projectiles.push({
                   x: this.bossX,

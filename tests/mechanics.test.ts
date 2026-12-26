@@ -121,11 +121,12 @@ describe('Interactive exploration mechanics (#4b & #E)', () => {
     expect(sim.bossStunTimer).toBeGreaterThan(0);
     expect(sim.crumbleMap.has('__gates_open__')).toBe(false);
 
-    // 5. Strike stunned boss on final HP: enters dying slow-mo explosion, then defeats & unlocks exit!
+    // Let stunned boss smoothly sink down into strike range, then deliver final hit!
+    for (let i = 0; i < 30; i++) sim.step(EMPTY_INPUT, 1 / 60);
     sim.bossHp = 1;
     sim.bossInvulnTimer = 0;
     sim.player.x = sim.bossX - sim.player.w / 2;
-    sim.player.y = 285 - sim.player.h / 2;
+    sim.player.y = sim.bossY - sim.player.h / 2;
     sim.step(EMPTY_INPUT, 1 / 60);
     expect(sim.bossState).toBe('dying');
 
@@ -133,6 +134,36 @@ describe('Interactive exploration mechanics (#4b & #E)', () => {
     for (let i = 0; i < 120; i++) sim.step(EMPTY_INPUT, 1 / 60);
     expect(sim.bossState).toBe('defeated');
     expect(sim.bossDefeated).toBe(true);
+    expect(sim.crumbleMap.has('__gates_open__')).toBe(true);
+  });
+
+  it('Level 20 Tide Leviathan Arena: intro freeze, left seal, dying explosion & exit unlock', async () => {
+    const { CAMPAIGN_LEVELS } = await import('../src/levels/campaign');
+    const lvl20 = CAMPAIGN_LEVELS.find((l) => l.id === 'level-20')!;
+    const sim = new GameSimulation(lvl20, { initialMode: 'playing' });
+
+    sim.step(EMPTY_INPUT, 1 / 60);
+    expect(sim.bossState).toBe('dormant');
+
+    sim.player.x = 49 * TILE_SIZE;
+    sim.player.y = 11 * TILE_SIZE;
+    sim.step(EMPTY_INPUT, 1 / 60);
+    expect(sim.bossState).toBe('intro');
+
+    for (let i = 0; i < 110; i++) sim.step(EMPTY_INPUT, 1 / 60);
+    expect(sim.bossState).toBe('fighting');
+    expect(sim.bossX).toBeGreaterThan(46 * TILE_SIZE);
+
+    // Strike frozen Leviathan in Eclipse (level-20 starts in Eclipse!)
+    sim.bossHp = 1;
+    sim.bossInvulnTimer = 0;
+    sim.player.x = sim.bossX - sim.player.w / 2;
+    sim.player.y = 285 - sim.player.h / 2;
+    sim.step(EMPTY_INPUT, 1 / 60);
+    expect(sim.bossState).toBe('dying');
+
+    for (let i = 0; i < 120; i++) sim.step(EMPTY_INPUT, 1 / 60);
+    expect(sim.bossState).toBe('defeated');
     expect(sim.crumbleMap.has('__gates_open__')).toBe(true);
   });
 });

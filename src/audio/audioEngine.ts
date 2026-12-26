@@ -203,6 +203,9 @@ export class AudioEngine {
     const next = getTrackById(trackId);
     this.currentTrackId = next.id;
     if (!this.ctx || !this.dryDest) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
     if (this.activeTrack?.id === next.id) return;
     this.startTrack(next);
   }
@@ -348,8 +351,51 @@ export class AudioEngine {
       }
     }
 
-    // 3. Dreamy pentatonic harp / Rhodes / kalimba melodies floating into the hall reverb
-    if (track.melodyNotes && track.melodyNotes.length > 0) {
+    // 3. Dedicated INTENSE rhythmic boss synth pulse (driving bass + percussion + sharp arp!)
+    if (track.id === 'boss-battle') {
+      const bassNotes = [73.42, 73.42, 58.27, 58.27, 49.0, 49.0, 55.0, 55.0]; // D2, Bb1, G1, A1
+      const arpNotes = [293.66, 349.23, 440.0, 466.16, 440.0, 329.63, 293.66, 220.0];
+      let step = 0;
+      const playBossBeat = () => {
+        if (!this.ctx || !handle.alive || this.muted) return;
+        const t = this.ctx.currentTime;
+
+        // Driving punchy bass pulse
+        const bassOsc = this.ctx.createOscillator();
+        const bassFilter = this.ctx.createBiquadFilter();
+        const bassGain = this.ctx.createGain();
+        bassOsc.type = 'sawtooth';
+        bassOsc.frequency.value = bassNotes[Math.floor(step / 2) % bassNotes.length];
+        bassFilter.type = 'lowpass';
+        bassFilter.frequency.setValueAtTime(520, t);
+        bassFilter.frequency.exponentialRampToValueAtTime(140, t + 0.19);
+        bassGain.gain.setValueAtTime(0.0001, t);
+        bassGain.gain.linearRampToValueAtTime(0.22, t + 0.015);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+        bassOsc.connect(bassFilter);
+        bassFilter.connect(bassGain);
+        bassGain.connect(this.dryDest!);
+        bassOsc.start(t);
+        bassOsc.stop(t + 0.23);
+
+        // Sharp ticking arp note
+        const arpOsc = this.ctx.createOscillator();
+        const arpGain = this.ctx.createGain();
+        arpOsc.type = 'triangle';
+        arpOsc.frequency.value = arpNotes[step % arpNotes.length];
+        arpGain.gain.setValueAtTime(0.0001, t);
+        arpGain.gain.linearRampToValueAtTime(0.11, t + 0.01);
+        arpGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+        arpOsc.connect(arpGain);
+        arpGain.connect(filter);
+        arpOsc.start(t);
+        arpOsc.stop(t + 0.18);
+
+        step++;
+      };
+      playBossBeat();
+      handle.melodyTimer = window.setInterval(playBossBeat, 227); // ~132 BPM driving pulse!
+    } else if (track.melodyNotes && track.melodyNotes.length > 0) {
       let lastNote = -1;
       const playNote = () => {
         if (!this.ctx || !handle.alive || this.muted) return;
