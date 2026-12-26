@@ -59,6 +59,7 @@ export function MobileControls({
   const [dashDown, setDashDown] = useState(false);
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePadPointer = useRef<number | null>(null);
+  const dashStartYRef = useRef<number | null>(null);
 
   const updatePadFromClientX = useCallback(
     (clientX: number) => {
@@ -224,17 +225,27 @@ export function MobileControls({
               onPointerDown={(e) => {
                 e.preventDefault();
                 e.currentTarget.setPointerCapture(e.pointerId);
+                dashStartYRef.current = e.clientY;
                 setDashDown(true);
                 haptic(12);
-                onInput({ dashHeld: true });
+                // Hold Jump + tap Dash (or swipe up on Dash) for instant Up / Up-Diagonal Dash!
+                onInput({ moveY: jumpDown ? -1 : 0, dashHeld: true });
+              }}
+              onPointerMove={(e) => {
+                if (dashStartYRef.current === null) return;
+                if (e.clientY - dashStartYRef.current < -14) {
+                  onInput({ moveY: -1, dashHeld: true });
+                }
               }}
               onPointerUp={() => {
+                dashStartYRef.current = null;
                 setDashDown(false);
-                onInput({ dashHeld: false });
+                onInput({ moveY: 0, dashHeld: false });
               }}
               onPointerCancel={() => {
+                dashStartYRef.current = null;
                 setDashDown(false);
-                onInput({ dashHeld: false });
+                onInput({ moveY: 0, dashHeld: false });
               }}
               aria-label="Air Dash"
               className={`absolute top-1 right-2 flex h-[4.25rem] w-[4.25rem] flex-col items-center justify-center rounded-full border-2 shadow-xl transition ${
@@ -365,17 +376,26 @@ export function MobileControls({
           onPointerDown={(e) => {
             e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
+            dashStartYRef.current = e.clientY;
             setDashDown(true);
             haptic(12);
-            onInput({ dashHeld: true });
+            onInput({ moveY: jumpDown ? -1 : 0, dashHeld: true });
+          }}
+          onPointerMove={(e) => {
+            if (dashStartYRef.current === null) return;
+            if (e.clientY - dashStartYRef.current < -14) {
+              onInput({ moveY: -1, dashHeld: true });
+            }
           }}
           onPointerUp={() => {
+            dashStartYRef.current = null;
             setDashDown(false);
-            onInput({ dashHeld: false });
+            onInput({ moveY: 0, dashHeld: false });
           }}
           onPointerCancel={() => {
+            dashStartYRef.current = null;
             setDashDown(false);
-            onInput({ dashHeld: false });
+            onInput({ moveY: 0, dashHeld: false });
           }}
           onContextMenu={(e) => e.preventDefault()}
           aria-label="Air Dash"

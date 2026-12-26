@@ -103,7 +103,7 @@ export function drawTiles(
       } else if (tile === 'CRUMBLE_BLOCK') {
         const cb = crumbleMap?.get(`${c},${r}`);
         if (!cb || cb.state !== 'broken') {
-          drawCrumbleBlock(ctx, c * TILE_SIZE, r * TILE_SIZE, cb?.state === 'shaking', time, isThumb);
+          drawCrumbleBlock(ctx, level, c, r, cb?.state === 'shaking', time, isThumb);
         }
       } else if (
         (tile === 'SOLAR_SOLID' && reality === 'solar') ||
@@ -859,23 +859,81 @@ function drawCheckpointLantern(
 
 function drawCrumbleBlock(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
+  level: LevelData,
+  c: number,
+  r: number,
   shaking: boolean,
   time: number,
   isThumb: boolean
 ): void {
+  const x = c * TILE_SIZE;
+  const y = r * TILE_SIZE;
   const ox = shaking && !isThumb ? Math.sin(time * 75) * 2.2 : 0;
   const oy = shaking && !isThumb ? Math.cos(time * 65) * 1.4 : 0;
+
+  const isBridgeOrSolid = (t: TileType) =>
+    t === 'CRUMBLE_BLOCK' ||
+    t === 'UNIVERSAL_SOLID' ||
+    t === 'SOLAR_SOLID' ||
+    t === 'ECLIPSE_SOLID';
+
+  const leftConnected = c > 0 && isBridgeOrSolid(level.tiles[r][c - 1]);
+  const rightConnected = c < level.cols - 1 && isBridgeOrSolid(level.tiles[r][c + 1]);
+  const isEdgeOrSolo = !leftConnected || !rightConnected;
+
+  // Draw hanging iron chains connecting edge/solo bridge spans up to the ceiling (never hangs in thin air!)
+  if (!isThumb && isEdgeOrSolo) {
+    let anchorRow = -1;
+    for (let rr = r - 1; rr >= 0 && r - rr <= 12; rr--) {
+      if (isBridgeOrSolid(level.tiles[rr][c])) {
+        anchorRow = rr;
+        break;
+      }
+    }
+    const chainTop = anchorRow >= 0 ? (anchorRow + 1) * TILE_SIZE : Math.max(0, y - TILE_SIZE * 10);
+    const chainX = !leftConnected && rightConnected ? x + 6 : !rightConnected && leftConnected ? x + TILE_SIZE - 6 : x + TILE_SIZE / 2;
+
+    ctx.save();
+    ctx.strokeStyle = shaking ? '#F4A261' : 'rgba(190, 185, 205, 0.52)';
+    ctx.lineWidth = 2;
+    // Vertical chain links
+    for (let cy = chainTop; cy < y + 4; cy += 7) {
+      ctx.beginPath();
+      ctx.ellipse(chainX + ox * 0.35, cy + 3, 2.2, 3.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Iron anchor shackle bolted onto the bridge deck
+    ctx.fillStyle = '#3A3647';
+    ctx.fillRect(chainX - 3.5 + ox * 0.5, y - 2 + oy, 7, 5);
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(x + ox, y + oy);
 
-  // Cracked amber-terracotta fragile stone
+  // Underside horizontal iron tie-rod connecting neighboring bridge tiles
+  if (leftConnected || rightConnected) {
+    ctx.fillStyle = '#2B2430';
+    const rx = leftConnected ? 0 : 4;
+    const rw = (rightConnected ? TILE_SIZE : TILE_SIZE - 4) - rx;
+    ctx.fillRect(rx, TILE_SIZE - 7, rw, 4);
+    if (!isThumb) {
+      ctx.strokeStyle = 'rgba(255, 214, 165, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(rx, TILE_SIZE - 7);
+      ctx.lineTo(rx + rw, TILE_SIZE - 7);
+      ctx.stroke();
+    }
+  }
+
+  // Carved amber-terracotta fragile bridge stone deck
   ctx.fillStyle = shaking ? '#C96A53' : '#7A5448';
-  ctx.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-  ctx.fillStyle = shaking ? '#F4A261' : '#A67A68';
-  ctx.fillRect(3, 3, TILE_SIZE - 6, 4);
+  const bx = leftConnected ? 0 : 1;
+  const bw = TILE_SIZE - bx - (rightConnected ? 0 : 1);
+  ctx.fillRect(bx, 1, bw, TILE_SIZE - 6);
+  ctx.fillStyle = shaking ? '#F4A261' : '#B58874';
+  ctx.fillRect(bx + 1, 2, bw - 2, 5);
 
   // Distinct jagged fault-line cracks
   if (!isThumb) {
@@ -883,18 +941,33 @@ function drawCrumbleBlock(
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(8, 2);
-    ctx.lineTo(13, 12);
-    ctx.lineTo(10, 21);
-    ctx.lineTo(16, 30);
-    ctx.moveTo(13, 12);
-    ctx.lineTo(24, 17);
-    ctx.lineTo(29, 24);
+    ctx.lineTo(13, 11);
+    ctx.lineTo(10, 19);
+    ctx.lineTo(15, 25);
+    ctx.moveTo(13, 11);
+    ctx.lineTo(24, 16);
+    ctx.lineTo(28, 22);
     ctx.stroke();
+  }
+
+  // Rivets on connected edges
+  if (!isThumb) {
+    ctx.fillStyle = shaking ? '#FFD166' : 'rgba(255, 232, 198, 0.45)';
+    if (leftConnected) {
+      ctx.beginPath();
+      ctx.arc(3, TILE_SIZE - 5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (rightConnected) {
+      ctx.beginPath();
+      ctx.arc(TILE_SIZE - 3, TILE_SIZE - 5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.strokeStyle = shaking ? '#FFD166' : 'rgba(255, 224, 194, 0.32)';
   ctx.lineWidth = 1.2;
-  ctx.strokeRect(1.5, 1.5, TILE_SIZE - 3, TILE_SIZE - 3);
+  ctx.strokeRect(bx + 0.5, 1.5, bw - 1, TILE_SIZE - 7);
   ctx.restore();
 }
 
