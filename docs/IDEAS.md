@@ -71,29 +71,13 @@ characters live in it, each with their own small story.
   a merchant who trades for shards. The Trials already have a Relic Scholar and stone Monoliths
   that could appear in the world too.
 - **Keep it short:** a line or two each time you meet, with new lines as you get further.
-- **Needs a bigger world first:** see the next idea. Finding someone only feels special when there
+- **Needs a bigger world first:** the rooms are larger now, but most areas are not built yet. Finding someone only feels special when there
   is room to be lost in.
 
 Questions to settle:
 
 1. What is the main story they all hint at? The Trials start it: the sky broke in two.
 2. How do you talk to them: walk close, as now, or press up like the chair?
-
-### Bigger rooms, so finding someone means something (raised 30 Dec 2026)
-
-Crossing a room takes only 5 to 10 seconds now. Six of the 39 planned rooms are built, so the world
-will grow, but the rooms themselves are also small.
-
-- **Idea:** mix the sizes. Keep small rooms for rest and quiet, and make some rooms two or three
-  times larger, with more than one way through.
-- **Side paths:** hidden corners off the main path, where characters, shards and secrets can be.
-- **Not just longer:** a long empty walk is worse than a short one. Extra space needs something in
-  it: a climb, an enemy, a puzzle or a secret.
-- **Speed:** the game now draws only what is on screen, so larger rooms should not slow it down.
-
-Questions to settle:
-
-1. Enlarge the six Dawn Ruins rooms first, or build new rooms at the larger size and come back?
 
 ### What to do with the 20 original levels
 
@@ -105,3 +89,4 @@ They stay as Trials for now. Decide later whether to keep, rework or fold them i
 - Four hearts instead of one hit, in the connected world.
 - Co-op as Sun and Moon.
 - The 20 original levels stay as Trials, and the versus race uses them.
+- Bigger rooms in mixed sizes, with side paths and secrets. Built for the six Dawn Ruins rooms.

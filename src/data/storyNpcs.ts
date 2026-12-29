@@ -32,6 +32,14 @@ export const STORY_NPCS: StoryNpcDef[] = [
     line: 'The way behind you is sealed, pilgrim. Follow the light to the right.',
   },
   {
+    levelId: 'first-light',
+    kind: 'spirit',
+    name: 'Echo Spirit',
+    anchor: 'spawn',
+    offsetCols: 24,
+    line: 'Golden walls are solid only in the Sun, blue ones only in Eclipse. Shift, and walk through.',
+  },
+  {
     levelId: 'lantern-rest',
     kind: 'keeper',
     name: 'Lantern Keeper',

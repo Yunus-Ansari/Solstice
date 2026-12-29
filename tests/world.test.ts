@@ -51,13 +51,13 @@ describe('Explore: doors', () => {
   it('starts in First Light and walks right into the next room and back', () => {
     const { sim } = explore();
     expect(sim.level.id).toBe('first-light');
-    putAt(sim, 26, 13);
+    putAt(sim, 59, 20);
     run(sim, 0.8, { moveX: 1 });
     expect(sim.level.id).toBe('dawnbreak-causeway');
     expect(sim.player.x).toBeLessThan(8 * TILE_SIZE);
     run(sim, 1.2, { moveX: -1 });
     expect(sim.level.id).toBe('first-light');
-    expect(sim.player.x).toBeGreaterThan(18 * TILE_SIZE);
+    expect(sim.player.x).toBeGreaterThan(50 * TILE_SIZE);
     expect(sim.world!.progress.visited).toEqual(['first-light', 'dawnbreak-causeway']);
   });
 
@@ -67,7 +67,7 @@ describe('Explore: doors', () => {
     run(sim, 0.4);
     run(sim, DT, { shiftPressed: true });
     expect(sim.reality).toBe('eclipse');
-    putAt(sim, 28, 13);
+    putAt(sim, 61, 20);
     run(sim, 0.6, { moveX: 1 });
     expect(sim.level.id).toBe('dawnbreak-causeway');
     expect(sim.reality).toBe('eclipse');
@@ -78,7 +78,7 @@ describe('Explore: doors', () => {
   it('goes up and down between rooms', () => {
     const up = explore({ ...createWorldProgress(WORLD), room: 'lantern-rest', door: '1' }).sim;
     run(up, 0.3);
-    putAt(up, 18, 0);
+    putAt(up, 24, 0);
     run(up, 0.4);
     expect(up.level.id).toBe('twin-minarets');
     run(up, 0.5);
@@ -87,12 +87,12 @@ describe('Explore: doors', () => {
 
     const down = explore({ ...createWorldProgress(WORLD), room: 'lantern-rest', door: '1' }).sim;
     run(down, 0.3);
-    putAt(down, 27, 19);
+    putAt(down, 37, 25);
     run(down, 0.2);
     run(down, DT, { dashPressed: true, moveX: 1 });
     run(down, 1.2);
     expect(down.world!.progress.broken).toHaveLength(3);
-    putAt(down, 27, 21);
+    putAt(down, 37, 27);
     run(down, 0.8);
     expect(down.level.id).toBe('old-well');
   });
@@ -100,7 +100,7 @@ describe('Explore: doors', () => {
 
 describe('Explore: full tour', () => {
   it('walks through every door in both directions in the running game', () => {
-    const { sim, hearts } = explore({ ...createWorldProgress(WORLD), broken: ['26,20', '27,20', '28,20'].map((k) => `lantern-rest:${k}`) });
+    const { sim, hearts } = explore({ ...createWorldProgress(WORLD), broken: ['36,26', '37,26', '38,26'].map((k) => `lantern-rest:${k}`) });
     const tour: Array<[string, string]> = [
       ['1', 'dawnbreak-causeway'],
       ['2', 'lantern-rest'],
@@ -182,10 +182,10 @@ describe('Explore: hearts', () => {
 
   it('loses one heart to a fall and returns to the last safe ground in the same room', () => {
     const { sim, hearts } = explore({ ...createWorldProgress(WORLD), room: 'split-caravan', door: '1' });
-    putAt(sim, 34, 13);
+    putAt(sim, 70, 23);
     run(sim, 0.7);
     const safeX = sim.player.x;
-    putAt(sim, 39, 16);
+    putAt(sim, 76, 28);
     run(sim, 1.2);
     expect(hearts()).toBe(3);
     expect(sim.level.id).toBe('split-caravan');
@@ -196,13 +196,13 @@ describe('Explore: hearts', () => {
 
   it('returns to the last rest point with full hearts after the last one', () => {
     const saved = createWorldProgress(WORLD);
-    saved.rest = { room: 'lantern-rest', col: 9, row: 19 };
+    saved.rest = { room: 'lantern-rest', col: 12, row: 25 };
     saved.room = 'split-caravan';
     saved.door = '1';
     saved.hearts = 1;
     const { sim, hearts } = explore(saved);
     run(sim, 0.6);
-    putAt(sim, 39, 16);
+    putAt(sim, 76, 28);
     run(sim, 1.5);
     expect(sim.level.id).toBe('lantern-rest');
     expect(hearts()).toBe(MAX_HEARTS);
@@ -217,10 +217,10 @@ describe('Explore: hearts', () => {
       door: '1',
       hearts: 1,
     });
-    putAt(sim, 9, 19);
+    putAt(sim, 12, 25);
     run(sim, 0.2);
     expect(hearts()).toBe(MAX_HEARTS);
-    expect(saves.at(-1)!.rest).toEqual({ room: 'lantern-rest', col: 9, row: 19 });
+    expect(saves.at(-1)!.rest).toEqual({ room: 'lantern-rest', col: 12, row: 25 });
   });
 
   it('leaves Trials on one hit', () => {
@@ -236,14 +236,14 @@ describe('Explore: hearts', () => {
 describe('Explore: saved progress', () => {
   it('keeps broken floors, shards and the room after a reload', () => {
     const first = explore({ ...createWorldProgress(WORLD), room: 'lantern-rest', door: '1' });
-    putAt(first.sim, 27, 19);
+    putAt(first.sim, 37, 25);
     run(first.sim, 0.6);
     run(first.sim, DT, { dashPressed: true, moveX: 1 });
     run(first.sim, 0.1);
     const saved = sanitizeWorldProgress(WORLD, JSON.parse(JSON.stringify(first.saves.at(-1))));
     const again = explore(saved).sim;
     expect(again.level.id).toBe('lantern-rest');
-    putAt(again, 27, 19);
+    putAt(again, 37, 25);
     run(again, 1);
     expect(again.level.id).toBe('old-well');
   });
@@ -258,14 +258,27 @@ describe('Explore: saved progress', () => {
       door: '9',
       rest: { room: 'gone', col: 1, row: 1 },
       hearts: 99,
-      shards: ['old-well:4,30', 'old-well:0,0', 7],
+      shards: ['old-well:5,22', 'old-well:0,0', 7],
       broken: 'no',
     })!;
     expect(fixed.room).toBe('first-light');
     expect(fixed.hearts).toBe(MAX_HEARTS);
-    expect(fixed.shards).toEqual(['old-well:4,30']);
+    expect(fixed.shards).toEqual(['old-well:5,22']);
     expect(fixed.broken).toEqual([]);
     expect(() => explore(fixed)).not.toThrow();
+  });
+});
+
+describe('Explore: saves from an older room layout', () => {
+  it('keeps you in the same room and moves the rest point to where the lantern is now', () => {
+    const kept = sanitizeWorldProgress(WORLD, {
+      ...createWorldProgress(WORLD),
+      room: 'old-well',
+      door: '1',
+      rest: { room: 'lantern-rest', col: 9, row: 19 },
+    })!;
+    expect(kept.room).toBe('old-well');
+    expect(kept.rest).toEqual({ room: 'lantern-rest', col: 12, row: 25 });
   });
 });
 
@@ -275,14 +288,14 @@ describe('breakable walls', () => {
     const room = WORLD.rooms['lantern-rest'];
     sim.loadLevel({ ...room, room: undefined }, { mode: 'playing' });
     for (let attempt = 0; attempt < 2; attempt++) {
-      putAt(sim, 27, 19);
+      putAt(sim, 37, 25);
       run(sim, 0.4);
       run(sim, DT, { dashPressed: true, moveX: 1 });
       run(sim, 0.05);
-      expect(sim.crumbleMap.get('27,20')?.state).toBe('broken');
+      expect(sim.crumbleMap.get('37,26')?.state).toBe('broken');
       sim.triggerDeath('spike');
       run(sim, 0.5);
-      expect(sim.crumbleMap.get('27,20')?.state).toBe('solid');
+      expect(sim.crumbleMap.get('37,26')?.state).toBe('solid');
     }
   });
 });

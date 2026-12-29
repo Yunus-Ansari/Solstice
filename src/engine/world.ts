@@ -197,6 +197,15 @@ const strings = (v: unknown): string[] =>
 const count = (v: unknown): number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 
+/** The room's rest lantern: used when a saved one has moved because the room was redesigned. */
+function findRest(room: LevelData): WorldProgress['rest'] | null {
+  for (let row = 0; row < room.rows; row++) {
+    const col = room.tiles[row].indexOf('CHECKPOINT');
+    if (col >= 0) return { room: room.id, col, row };
+  }
+  return null;
+}
+
 /** Accepts anything read from storage; returns null when it can't be continued from. */
 export function sanitizeWorldProgress(def: WorldDef, raw: unknown): WorldProgress | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -206,7 +215,10 @@ export function sanitizeWorldProgress(def: WorldDef, raw: unknown): WorldProgres
   const fresh = createWorldProgress(def);
   const restRoom = p.rest && typeof p.rest.room === 'string' ? def.rooms[p.rest.room] : undefined;
   const restTile = restRoom ? restRoom.tiles[p.rest!.row]?.[p.rest!.col] : undefined;
-  const rest = restTile === 'CHECKPOINT' || restTile === 'SPAWN' ? { ...p.rest! } : fresh.rest;
+  const rest =
+    restTile === 'CHECKPOINT' || restTile === 'SPAWN'
+      ? { ...p.rest! }
+      : (restRoom && findRest(restRoom)) || fresh.rest;
 
   // Drop keys whose tile has moved or gone since the save was made
   const keepKeys = (list: unknown, ok: (t: TileType) => boolean): string[] =>

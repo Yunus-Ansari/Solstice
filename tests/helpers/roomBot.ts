@@ -61,6 +61,37 @@ export interface BotResult {
   states: number;
 }
 
+export const spotKey = (s: BotStart): string => `${s.col},${s.row},${s.reality}`;
+
+/**
+ * Every place the bot can stand from which it can't get back to a door. A spot counts as fine
+ * once it leads to a door or to another spot already known to be fine, so long climbs are proven
+ * one step at a time.
+ */
+export function findTraps(room: LevelData, start: BotStart): { stands: number; traps: BotStart[] } {
+  const { stands } = exploreRoom(room, start, { exhaust: true, maxStates: 15000 });
+  const fine = new Set<string>();
+  let left = stands;
+  for (const maxStates of [300, 2000, 12000]) {
+    let before = -1;
+    while (left.length > 0 && left.length !== before) {
+      before = left.length;
+      left = left.filter((s) => {
+        let ok = false;
+        const res = exploreRoom(room, s, {
+          stopAtAnyDoor: true,
+          maxStates,
+          stopAt: fine,
+          reachedStop: () => (ok = true),
+        });
+        if (ok || res.doors.size > 0) fine.add(spotKey(s));
+        return !fine.has(spotKey(s));
+      });
+    }
+  }
+  return { stands: stands.length, traps: left };
+}
+
 /**
  * Explores a room with the game's real physics, always continuing from the least-visited spot
  * so it spreads out quickly. Enemies are ignored (they can be waited out); spikes, pits and
@@ -69,7 +100,15 @@ export interface BotResult {
 export function exploreRoom(
   room: LevelData,
   start: BotStart,
-  opts: { noDash?: boolean; maxStates?: number; stopAtAnyDoor?: boolean; exhaust?: boolean } = {}
+  opts: {
+    noDash?: boolean;
+    maxStates?: number;
+    stopAtAnyDoor?: boolean;
+    exhaust?: boolean;
+    /** Stop as soon as the bot stands on one of these spots (see spotKey) */
+    stopAt?: Set<string>;
+    reachedStop?: () => void;
+  } = {}
 ): BotResult {
   const crumbleMap = new Map<string, CrumbleBlockState>();
   const shardTiles: Array<{ key: string; col: number; row: number; tile: string }> = [];
@@ -91,6 +130,7 @@ export function exploreRoom(
   const stood = new Set<string>();
   // levels[k] = waiting nodes whose spot had been expanded k times when they were queued
   const levels: Node[][] = [];
+  let stopped = false;
   const visits = new Map<string, number>();
   const spotOf = (n: Node) =>
     `${Math.floor((n.p.x + 10) / TILE_SIZE)},${Math.floor((n.p.y + 14) / TILE_SIZE)},${n.reality}`;
@@ -99,6 +139,7 @@ export function exploreRoom(
     if (seen.has(key)) return;
     seen.add(key);
     const spot = spotOf(n);
+    if (n.p.grounded && opts.stopAt?.has(spot)) stopped = true;
     if (n.p.grounded && !stood.has(spot)) {
       stood.add(spot);
       res.stands.push({
@@ -119,6 +160,10 @@ export function exploreRoom(
 
   let low = 0;
   while (res.states < maxStates) {
+    if (stopped) {
+      opts.reachedStop?.();
+      return res;
+    }
     low = 0;
     while (low < levels.length && !levels[low]?.length) low++;
     if (low >= levels.length) break;

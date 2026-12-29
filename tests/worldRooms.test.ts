@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findSpawnTile, overlapsSolid, createPlayerAt } from '../src/engine/physics';
 import { arrivalAt } from '../src/engine/world';
 import { SOLSTICE_WORLD as WORLD } from '../src/levels/worldRooms';
-import { exploreRoom } from './helpers/roomBot';
+import { exploreRoom, findTraps } from './helpers/roomBot';
 
 const rooms = Object.values(WORLD.rooms);
 
@@ -68,13 +68,9 @@ describe.each(rooms.map((r) => [r.id, r] as const))('%s', (_id, room) => {
   }, 30000);
 
   it('has nowhere to get stuck', () => {
-    const found = exploreRoom(room, { ...starts[0], reality: 'solar' }, { exhaust: true, maxStates: 12000 });
-    if (room.id === WORLD.startRoom) {
-      found.stands.push({ ...findSpawnTile(room), reality: 'solar' });
-    }
-    const stuck = found.stands.filter(
-      (s) => exploreRoom(room, s, { stopAtAnyDoor: true, maxStates: 8000 }).doors.size === 0
-    );
-    expect(stuck).toEqual([]);
+    const from = room.id === WORLD.startRoom ? findSpawnTile(room) : starts[0];
+    const { stands, traps } = findTraps(room, { col: from.col, row: from.row, reality: 'solar' });
+    expect(stands).toBeGreaterThan(50);
+    expect(traps).toEqual([]);
   }, 60000);
 });
