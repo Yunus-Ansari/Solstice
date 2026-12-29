@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUp, Diamond, Pause, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import type { Reality } from '../engine/types';
 import { formatTimeMs } from '../storage/storage';
+import { Hearts } from './Hearts';
 
 interface HandheldHudInfo {
   levelLabel: string;
@@ -9,6 +10,8 @@ interface HandheldHudInfo {
   deaths: number;
   shardsCollected: number;
   totalShards: number;
+  /** Explore mode shows hearts where Trials show the timer */
+  hearts?: { left: number; max: number };
   muted: boolean;
   onToggleMute: () => void;
   onRestart: () => void;
@@ -141,7 +144,7 @@ export function MobileControls({
                 </button>
                 <button
                   onClick={hudInfo.onRestart}
-                  aria-label="Restart level"
+                  aria-label={hudInfo.hearts ? 'Return to rest point' : 'Restart level'}
                   className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-[#070A16] text-[#FFF3D6]/85"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -161,7 +164,11 @@ export function MobileControls({
             <div className="flex items-center gap-3 text-[#FFF3D6]/75">
               {hudInfo ? (
                 <>
-                  <span>{formatTimeMs(hudInfo.timerMs)}</span>
+                  {hudInfo.hearts ? (
+                    <Hearts hearts={hudInfo.hearts.left} max={hudInfo.hearts.max} />
+                  ) : (
+                    <span>{formatTimeMs(hudInfo.timerMs)}</span>
+                  )}
                   <span className="flex items-center gap-1 text-[#FFD166]">
                     <Diamond className="h-2.5 w-2.5 fill-[#FFD166]/70" />
                     {hudInfo.shardsCollected}/{hudInfo.totalShards}

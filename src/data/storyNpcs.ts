@@ -21,6 +21,32 @@ export interface StoryNpcDef {
 }
 
 export const STORY_NPCS: StoryNpcDef[] = [
+  // Connected world — Dawn Ruins
+  {
+    levelId: 'first-light',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'spawn',
+    offsetCols: -2,
+    chapter: 'DAWN RUINS',
+    line: 'The way behind you is sealed, pilgrim. Follow the light to the right.',
+  },
+  {
+    levelId: 'lantern-rest',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'checkpoint',
+    offsetCols: -2,
+    line: 'Rest by the lantern and your hearts return. Paths lead up, onward, and below: dash at the cracked floor.',
+  },
+  {
+    levelId: 'twin-minarets',
+    kind: 'spirit',
+    name: 'Echo Spirit',
+    anchor: 'checkpoint',
+    offsetCols: 2,
+    line: 'In the Sun, warm air climbs between the towers. Let it carry you.',
+  },
   // Act I — Dawn Ruins
   {
     levelId: 'level-1',

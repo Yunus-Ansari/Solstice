@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Award, Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, Trophy, User, Users, Volume2, VolumeX } from 'lucide-react';
+import { Award, Compass, Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, Trophy, User, Users, Volume2, VolumeX } from 'lucide-react';
 import {
   formatActionLabel,
   getGamepadFamilyLabel,
@@ -24,6 +24,7 @@ interface TitleScreenProps {
   gamepadConfig?: GamepadConfig;
   onOpenDownload?: () => void;
   onOpenSettings?: () => void;
+  onExplore: () => void;
   onPlay: () => void;
   onPlay2P?: (mode: 'coop' | 'versus') => void;
   onPlayRandom: () => void;
@@ -54,6 +55,7 @@ export function TitleScreen({
   gamepadConfig,
   onOpenDownload,
   onOpenSettings,
+  onExplore,
   onPlay,
   onPlay2P,
   onPlayRandom,
@@ -330,10 +332,20 @@ export function TitleScreen({
         {/* Actions */}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 sm:mt-8 sm:gap-3 [@media(max-height:460px)]:mt-4">
           <button
-            onClick={onPlay}
+            onClick={onExplore}
+            title="Explore the connected world"
             className="group flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#FFD166] via-[#F6BE54] to-[#E6A94B] px-8 py-3 text-sm font-extrabold uppercase tracking-[0.18em] text-[#1D1214] shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_10px_32px_rgba(255,209,102,0.4)] transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
           >
-            <Play className="h-4 w-4 fill-current" />
+            <Compass className="h-4 w-4" />
+            Explore
+          </button>
+
+          <button
+            onClick={onPlay}
+            title="Continue your last Trial"
+            className="flex items-center gap-2 rounded-full border border-[#FFD166]/50 bg-[#0B0E1D]/60 px-5 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#FFE8A3] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166] hover:bg-[#161B33]/75 active:scale-95"
+          >
+            <Play className="h-4 w-4 fill-current text-[#FFD166]" />
             Play
           </button>
 
@@ -371,7 +383,7 @@ export function TitleScreen({
             className="flex items-center gap-2 rounded-full border border-[#FFF3D6]/30 bg-[#0B0E1D]/55 px-5 py-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#FFF3D6] backdrop-blur-md transition hover:scale-105 hover:border-[#FFD166]/65 hover:bg-[#161B33]/75 active:scale-95"
           >
             <Layers className="h-4 w-4 text-[#FFD166]" />
-            Levels{hasCustomLevels ? ' +' : ''}
+            Trials{hasCustomLevels ? ' +' : ''}
           </button>
 
           <button

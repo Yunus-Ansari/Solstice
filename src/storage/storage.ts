@@ -1,6 +1,8 @@
 import { DEFAULT_TRACK_ID, SOUNDSCAPE_TRACKS } from '../audio/tracks';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
+import { sanitizeWorldProgress, type WorldProgress } from '../engine/world';
 import { validateLevel } from '../levels/levelSchema';
+import { SOLSTICE_WORLD } from '../levels/worldRooms';
 
 const KEYS = {
   records: 'solstice.v1.records',
@@ -12,6 +14,7 @@ const KEYS = {
   activeStyle: 'solstice.v1.activeStyle',
   touchControls: 'solstice.v1.touchControls',
   ghosts: 'solstice.v1.ghosts',
+  world: 'solstice.v1.world',
 };
 
 const MAX_GHOST_FRAMES = 320;
@@ -279,6 +282,23 @@ export function deleteCustomLevel(levelId: string): LevelData[] {
     safeWriteJson(KEYS.ghosts, allGhosts);
   }
   return list;
+}
+
+/** Explore-mode progress. Kept on this device; joining the cloud save comes with abilities. */
+export function loadWorldProgress(): WorldProgress | null {
+  return sanitizeWorldProgress(SOLSTICE_WORLD, safeReadJson<unknown>(KEYS.world, null));
+}
+
+export function saveWorldProgress(progress: WorldProgress): void {
+  safeWriteJson(KEYS.world, progress);
+}
+
+export function clearWorldProgress(): void {
+  try {
+    window.localStorage.removeItem(KEYS.world);
+  } catch {
+    // Ignore
+  }
 }
 
 export function loadMutedPreference(): boolean {

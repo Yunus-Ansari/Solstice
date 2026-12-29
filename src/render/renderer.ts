@@ -6,6 +6,7 @@ import {
 } from '../engine/constants';
 import type { GameSimulation } from '../engine/simulation';
 import type { LevelData, Reality, ShardCoord } from '../engine/types';
+import { ROOM_BANNER_TIME } from '../engine/world';
 import { getStyleById } from '../storage/cosmetics';
 import {
   GRAPHICS_PRESETS,
@@ -38,6 +39,7 @@ export class SolsticeRenderer {
   private mobileFocusX = INTERNAL_WIDTH / 2;
   private mobileFocusY = INTERNAL_HEIGHT / 2;
   private mobileLookAheadX = 0;
+  private lastLevelId = '';
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -148,6 +150,11 @@ export class SolsticeRenderer {
         Math.min(INTERNAL_WIDTH - viewW / 2, px + this.mobileLookAheadX)
       );
       const targetY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, py));
+      if (sim.world && this.lastLevelId !== sim.level.id) {
+        // New room: cut straight to the player instead of panning across
+        this.mobileFocusX = targetX;
+        this.mobileFocusY = targetY;
+      }
       this.mobileFocusX += (targetX - this.mobileFocusX) * 0.1;
       this.mobileFocusY += (targetY - this.mobileFocusY) * 0.12;
       clampedFocusX = Math.max(viewW / 2, Math.min(INTERNAL_WIDTH - viewW / 2, this.mobileFocusX));
@@ -347,6 +354,49 @@ export class SolsticeRenderer {
     ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
 
     ctx.restore();
+    this.lastLevelId = sim.level.id;
+
+    if (sim.world) {
+      ctx.save();
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+      this.drawWorldOverlay(ctx, sim, activeZoom);
+      ctx.restore();
+    }
+  }
+
+  /** Room-name banner and the fade between rooms (screen space, unaffected by zoom or shake). */
+  private drawWorldOverlay(ctx: CanvasRenderingContext2D, sim: GameSimulation, zoom: number): void {
+    const w = sim.world;
+    if (!w) return;
+    if (w.bannerTimer > 0) {
+      const t = w.bannerTimer / ROOM_BANNER_TIME;
+      const alpha = Math.min(1, (1 - t) / 0.15, t / 0.3);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.textAlign = 'center';
+      // Low enough to clear the top bar on a phone held sideways, where the picture is cropped
+      const y = 115 + 48 * zoom;
+      // Dark band so the name reads over the bright sun
+      const band = ctx.createLinearGradient(INTERNAL_WIDTH * 0.2, 0, INTERNAL_WIDTH * 0.8, 0);
+      band.addColorStop(0, 'rgba(7, 9, 20, 0)');
+      band.addColorStop(0.3, 'rgba(7, 9, 20, 0.72)');
+      band.addColorStop(0.7, 'rgba(7, 9, 20, 0.72)');
+      band.addColorStop(1, 'rgba(7, 9, 20, 0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, y - 48 * zoom, INTERNAL_WIDTH, 64 * zoom);
+      ctx.font = `700 ${11 * zoom}px "JetBrains Mono", monospace`;
+      ctx.fillStyle = sim.reality === 'solar' ? '#FFD166' : '#38F2E6';
+      ctx.fillText((sim.level.room?.biome ?? '').toUpperCase(), INTERNAL_WIDTH / 2, y - 30 * zoom);
+      ctx.font = `700 ${28 * zoom}px "Cinzel", Georgia, serif`;
+      ctx.fillStyle = '#FFF7DF';
+      ctx.fillText(sim.level.name, INTERNAL_WIDTH / 2, y);
+      ctx.restore();
+    }
+    const fade = sim.fadeAlpha;
+    if (fade > 0) {
+      ctx.fillStyle = `rgba(5, 7, 16, ${fade})`;
+      ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
+    }
   }
 
   private renderWorldPass(
@@ -377,6 +427,11 @@ export class SolsticeRenderer {
       activeCheckpointKey: sim.activeCheckpointKey,
       crumbleMap: sim.crumbleMap,
       dashOrbs: sim.dashOrbs,
+      // Split-screen panes shift the picture vertically, so they keep every row
+      view:
+        sim.twoPlayerMode === 'versus'
+          ? { x: sim.camera.x, y: 0, w: INTERNAL_WIDTH, h: level.rows * 32 }
+          : { x: sim.camera.x, y: sim.camera.y, w: INTERNAL_WIDTH, h: INTERNAL_HEIGHT },
     });
 
     // Phase 1 Story Mode: friendly NPCs & non-blocking lore whispers (0 DB bytes)
@@ -717,7 +772,13 @@ export class SolsticeRenderer {
       }
     }
 
+    // Flicker while protected after losing a heart
+    const blinking =
+      sim.world?.blink && sim.world.invulnTimer > 0 && Math.floor(time * 14) % 2 === 0;
+    ctx.save();
+    if (blinking) ctx.globalAlpha = 0.35;
     drawCharacter(ctx, sim.player, pal, reality, time, getStyleById(sim.activeStyleId), sim.activePetId);
+    ctx.restore();
     if (sim.twoPlayerMode !== 'off' && !sim.player.dead) {
       ctx.save();
       ctx.font = 'bold 9px "JetBrains Mono", monospace';

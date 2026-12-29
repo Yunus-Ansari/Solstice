@@ -23,6 +23,7 @@ import {
   type GamepadFamily,
 } from '../storage/gamepadConfig';
 import { formatTimeMs } from '../storage/storage';
+import { Hearts } from './Hearts';
 
 interface GameHUDProps {
   snap: GameSnapshot;
@@ -80,9 +81,9 @@ export function GameHUD({
 
           <div className="flex min-w-0 items-center gap-1.5 rounded-full border border-white/15 bg-[#0B0E1D]/78 px-2 py-1 sm:gap-2.5 sm:bg-[#0B0E1D]/55 sm:px-3.5 sm:py-1.5 sm:backdrop-blur-md">
             <span className="font-display truncate text-[10px] font-bold uppercase tracking-[0.08em] text-[#FFF3D6] sm:text-xs sm:tracking-[0.14em]">
-              <span className="sm:hidden">{snap.levelIndex + 1}</span>
+              <span className="sm:hidden">{snap.world ? snap.levelName : snap.levelIndex + 1}</span>
               <span className="hidden sm:inline">
-                {snap.isCustom || snap.isRandom
+                {snap.isCustom || snap.isRandom || snap.world
                   ? snap.levelName
                   : `${snap.levelIndex + 1} · ${snap.levelName}`}
               </span>
@@ -151,18 +152,30 @@ export function GameHUD({
         {/* Right: Speedrun timer, Deaths, Shards, Action Icons */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <div className="flex items-center gap-2 rounded-full border border-white/15 bg-[#0B0E1D]/78 px-2 py-1 text-[10px] font-mono-tech text-[#FFF3D6]/95 sm:gap-3.5 sm:bg-[#0B0E1D]/55 sm:px-3.5 sm:py-1.5 sm:text-xs sm:backdrop-blur-md">
-            <span className={snap.timerRunning ? 'text-[#FFF7DF]' : 'text-[#FFF3D6]/65'}>
-              {formatTimeMs(snap.timerMs)}
-            </span>
+            {snap.world ? (
+              <Hearts
+                hearts={snap.world.hearts}
+                max={snap.world.maxHearts}
+                className="h-3.5 w-3.5 sm:h-4 sm:w-4"
+              />
+            ) : (
+              <>
+                <span className={snap.timerRunning ? 'text-[#FFF7DF]' : 'text-[#FFF3D6]/65'}>
+                  {formatTimeMs(snap.timerMs)}
+                </span>
 
-            <span className="hidden items-center gap-1 text-[#FFF3D6]/80 sm:flex" title="Deaths">
-              <Skull className="h-3.5 w-3.5 text-rose-300/85" />
-              {snap.deaths}
-            </span>
+                <span className="hidden items-center gap-1 text-[#FFF3D6]/80 sm:flex" title="Deaths">
+                  <Skull className="h-3.5 w-3.5 text-rose-300/85" />
+                  {snap.deaths}
+                </span>
+              </>
+            )}
 
             <span className="flex items-center gap-0.5 text-[#FFF3D6]/90 sm:gap-1" title="Shards">
               <Diamond className="h-2.5 w-2.5 fill-[#FFD166]/70 text-[#FFD166] sm:h-3.5 sm:w-3.5" />
-              {snap.shardsCollected}/{snap.totalShards}
+              {snap.world
+                ? `${snap.world.shards}/${snap.world.shardsTotal}`
+                : `${snap.shardsCollected}/${snap.totalShards}`}
             </span>
 
             <span
@@ -209,8 +222,8 @@ export function GameHUD({
             </button>
             <button
               onClick={onRestart}
-              title="Restart (R)"
-              aria-label="Restart level"
+              title={snap.world ? 'Return to rest point (R)' : 'Restart (R)'}
+              aria-label={snap.world ? 'Return to rest point' : 'Restart level'}
               className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-[#0B0E1D]/82 text-[#FFF3D6]/85 transition hover:border-[#FFD166]/65 hover:text-[#FFD166] sm:h-8 sm:w-8 sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
             >
               <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
@@ -228,7 +241,7 @@ export function GameHUD({
         </div>
 
         {/* Sleek Scrolling World Progress Bar docked cleanly under top bar */}
-        {snap.isScrolling && (
+        {snap.isScrolling && !snap.world && (
           <div className="flex justify-center">
             <div className="relative h-1 w-44 max-w-[55vw] rounded-full border border-white/15 bg-[#0B0E1D]/75 sm:h-1.5 sm:w-64">
               <div
@@ -318,7 +331,7 @@ export function GameHUD({
               <kbd className="mr-1 rounded border border-[#F472B6]/40 bg-[#F472B6]/15 px-1.5 py-0.5 text-[9px] text-[#F472B6]">
                 {retryLbl}
               </kbd>
-              Retry
+              {snap.world ? 'Rest point' : 'Retry'}
             </span>
             <span className="text-[#C4B5FD]">
               <kbd className="mr-1 rounded border border-[#C4B5FD]/40 bg-[#C4B5FD]/15 px-1.5 py-0.5 text-[9px] text-[#C4B5FD]">
@@ -360,7 +373,7 @@ export function GameHUD({
                 <kbd className="mr-1 rounded border border-[#FFF3D6]/25 bg-white/10 px-1.5 py-0.5 text-[10px]">
                   R
                 </kbd>
-                Retry
+                {snap.world ? 'Rest point' : 'Retry'}
               </span>
             </div>
           </div>

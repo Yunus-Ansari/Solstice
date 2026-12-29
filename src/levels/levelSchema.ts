@@ -59,6 +59,8 @@ export const TILE_TO_CHAR: Record<TileType, string> = {
   AUDIO_RELIC: 'M',
   SPAWN: 'P',
   EXIT_PORTAL: 'X',
+  // World-room openings are never authored in the editor, so they export as plain air
+  DOOR: '.',
 };
 
 const VALID_TILES = new Set<TileType>(Object.values(CHAR_TO_TILE));

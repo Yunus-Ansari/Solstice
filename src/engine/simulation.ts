@@ -16,6 +16,7 @@ import type {
   Afterimage,
   CrumbleBlockState,
   DashOrbState,
+  DeathCause,
   EnemyProjectile,
   EnemyState,
   GameMode,
@@ -30,6 +31,33 @@ import type {
   ShardCoord,
   ShockwaveState,
 } from './types';
+import {
+  arrivalAt,
+  createWorldProgress,
+  DOOR_FADE_IN,
+  DOOR_FADE_OUT,
+  doorUnderPlayer,
+  HURT_INVULN,
+  isSafeGround,
+  MAX_HEARTS,
+  ROOM_BANNER_TIME,
+  type Arrival,
+  type WorldDef,
+  type WorldProgress,
+} from './world';
+
+/** Live state of an Explore run (null while playing Trials, custom levels or the editor). */
+export interface WorldRun {
+  def: WorldDef;
+  progress: WorldProgress;
+  invulnTimer: number;
+  /** Blink the player while invulnerable (after damage, not after walking through a door) */
+  blink: boolean;
+  /** Last firm ground: where falls and spikes put the player back */
+  safe: { x: number; y: number; reality: Reality };
+  fade: { phase: 'out' | 'in'; t: number; action?: () => void } | null;
+  bannerTimer: number;
+}
 
 export interface SoundHooks {
   onJump?: () => void;
@@ -57,6 +85,8 @@ export interface SoundHooks {
     isNew: boolean;
   } | null;
   onDeath?: (cause: string) => void;
+  /** Lost a heart in Explore mode but still standing */
+  onHurt?: () => void;
   onComplete?: () => void;
   onSetReality?: (reality: Reality) => void;
 }
@@ -185,6 +215,8 @@ export class GameSimulation {
     isNewLowestDeaths: boolean;
     medal?: MedalTier;
   };
+  private onWorldChange?: (progress: WorldProgress) => void;
+  public world: WorldRun | null = null;
   private snapshotTimer = 0;
   private spawnCol = 2;
   private spawnRow = 14;
@@ -205,6 +237,7 @@ export class GameSimulation {
         isNewLowestDeaths: boolean;
         medal?: MedalTier;
       };
+      onWorldChange?: (progress: WorldProgress) => void;
     }
   ) {
     this.level = initialLevel;
@@ -212,6 +245,7 @@ export class GameSimulation {
     this.soundHooks = options?.soundHooks ?? {};
     this.onSnapshot = options?.onSnapshot;
     this.onLevelComplete = options?.onLevelComplete;
+    this.onWorldChange = options?.onWorldChange;
     this.player = createPlayerAt(2, 14);
     this.loadLevel(initialLevel, { mode: this.mode });
   }
@@ -244,9 +278,12 @@ export class GameSimulation {
       ghost?: GhostFrame[];
       unlockedTracks?: string[];
       activeTrackId?: string;
+      /** World rooms only: where to stand and which reality to keep. Anything else leaves Explore. */
+      arrive?: Arrival & { reality: Reality };
     }
   ): void {
     this.level = level;
+    if (!opts?.arrive) this.world = null;
     if (opts?.mode) this.mode = opts.mode;
     if (opts?.levelIndex !== undefined) this.levelIndex = opts.levelIndex;
     if (opts?.totalCampaignLevels !== undefined) {
@@ -256,15 +293,16 @@ export class GameSimulation {
     if (opts?.unlockedTracks) this.unlockedTracks = opts.unlockedTracks;
     if (opts?.activeTrackId) this.activeTrackId = opts.activeTrackId;
 
-    const spawn = findSpawnTile(level);
+    const spawn = opts?.arrive ?? findSpawnTile(level);
     this.spawnCol = spawn.col;
     this.spawnRow = spawn.row;
     this.initialSpawnCol = spawn.col;
     this.exitCol = level.cols - 3;
     this.checkpointCols = [];
 
-    this.realityRef.value = level.startingReality;
+    this.realityRef.value = opts?.arrive?.reality ?? level.startingReality;
     this.player = createPlayerAt(this.spawnCol, this.spawnRow);
+    if (opts?.arrive) this.player.facing = opts.arrive.facing;
     this.shards = [];
     this.crumbleMap.clear();
     this.dashOrbs = [];
@@ -365,6 +403,8 @@ export class GameSimulation {
     this.currentGhost = [];
     this.lastGhostSampleMs = -999;
 
+    if (this.world) this.applyWorldState(this.world);
+
     this.soundHooks.onSetReality?.(this.realityRef.value);
     this.emitSnapshot();
   }
@@ -384,6 +424,11 @@ export class GameSimulation {
   }
 
   public restartLevel(): void {
+    if (this.world) {
+      this.mode = 'playing';
+      this.returnToRest();
+      return;
+    }
     this.loadLevel(this.level, {
       mode: this.fromEditor ? 'testplay' : 'playing',
       levelIndex: this.levelIndex,
@@ -399,6 +444,181 @@ export class GameSimulation {
       },
       ghost: this.bestGhost,
     });
+  }
+
+  /** Begin (or continue) an Explore run. */
+  public startWorld(def: WorldDef, saved: WorldProgress | null): void {
+    const progress = saved ?? createWorldProgress(def);
+    this.twoPlayerMode = 'off';
+    this.world = {
+      def,
+      progress,
+      invulnTimer: 0,
+      blink: false,
+      safe: { x: 0, y: 0, reality: 'solar' },
+      fade: null,
+      bannerTimer: 0,
+    };
+    this.timerMs = progress.timeMs;
+    this.deaths = progress.deaths;
+    this.enterRoom(progress.room, progress.door, 'solar');
+    this.world.fade = { phase: 'in', t: 0 };
+  }
+
+  /** 1 = fully black (mid door transition), 0 = clear */
+  public get fadeAlpha(): number {
+    const f = this.world?.fade;
+    if (!f) return 0;
+    return f.phase === 'out' ? Math.min(1, f.t / DOOR_FADE_OUT) : Math.max(0, 1 - f.t / DOOR_FADE_IN);
+  }
+
+  /** Load a room, arriving through one of its doors (or at the rest point when door is null). */
+  private enterRoom(roomId: string, doorId: string | null, reality: Reality): void {
+    const w = this.world;
+    if (!w) return;
+    const p = w.progress;
+    const room = w.def.rooms[roomId];
+    const carryVx = Math.abs(this.player.vx);
+    const byDoor = doorId ? arrivalAt(room, doorId) : null;
+    const at: Arrival = byDoor ?? { col: p.rest.col, row: p.rest.row, facing: 1 };
+
+    // Loading a room resets the run counters, then reads them back from progress
+    p.timeMs = Math.round(this.timerMs);
+    p.deaths = this.deaths;
+    if (!p.visited.includes(roomId)) p.visited.push(roomId);
+    p.room = roomId;
+    p.door = byDoor ? doorId : null;
+
+    this.loadLevel(room, {
+      mode: 'playing',
+      levelIndex: 0,
+      fromEditor: false,
+      arrive: { ...at, reality },
+    });
+    const side = room.room?.doors.find((d) => d.id === doorId)?.side;
+    if (byDoor && (side === 'left' || side === 'right')) this.player.vx = at.facing * carryVx;
+    w.safe = { x: this.player.x, y: this.player.y, reality };
+    w.invulnTimer = 0.5;
+    w.blink = false;
+    w.bannerTimer = ROOM_BANNER_TIME;
+    this.saveWorld();
+  }
+
+  /** Re-apply what the player already did in this room (called while loading it). */
+  private applyWorldState(w: WorldRun): void {
+    const p = w.progress;
+    for (const s of this.shards) {
+      if (p.shards.includes(`${this.level.id}:${s.key}`)) s.collected = true;
+    }
+    for (const full of p.broken) {
+      const [room, key] = full.split(':');
+      if (room !== this.level.id) continue;
+      this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
+    }
+    if (p.rest.room === this.level.id) {
+      this.activeCheckpointKey = `${p.rest.col},${p.rest.row}`;
+    }
+    this.timerMs = p.timeMs;
+    this.timerRunning = true;
+    this.hasMovedThisLevel = true;
+    this.deaths = p.deaths;
+  }
+
+  private saveWorld(): void {
+    if (!this.world) return;
+    const p = this.world.progress;
+    p.timeMs = Math.round(this.timerMs);
+    p.deaths = this.deaths;
+    this.onWorldChange?.(p);
+  }
+
+  private fadeThen(action: () => void): void {
+    if (this.world) this.world.fade = { phase: 'out', t: 0, action };
+  }
+
+  /** Back to the last rest point with full hearts. */
+  public returnToRest(): void {
+    const w = this.world;
+    if (!w || w.fade?.phase === 'out') return;
+    this.fadeThen(() => {
+      w.progress.hearts = MAX_HEARTS;
+      this.enterRoom(w.progress.rest.room, null, 'solar');
+    });
+  }
+
+  private loseHeart(cause: DeathCause): void {
+    const w = this.world;
+    if (!w || this.player.dead) return;
+    const isHazard = cause !== 'enemy';
+    const protectedNow = w.invulnTimer > 0;
+    if (protectedNow && !isHazard) return;
+    if (!protectedNow) w.progress.hearts = Math.max(0, w.progress.hearts - 1);
+
+    if (isHazard || w.progress.hearts === 0) {
+      // Shatter, then come back at the last safe ground (or the rest point when out of hearts)
+      this.triggerDeath(cause);
+      return;
+    }
+
+    w.invulnTimer = HURT_INVULN;
+    w.blink = true;
+    this.player.dashTimer = 0;
+    this.player.vx = -this.player.facing * 260;
+    this.player.vy = -300;
+    this.player.grounded = false;
+    this.player.dashAvailable = true;
+    this.hitstopTimer = 0.07;
+    this.addShake(6.5, -this.player.facing, -0.4);
+    this.particles.emitPhaseShiftBurst(
+      this.player.x + this.player.w / 2,
+      this.player.y + this.player.h / 2,
+      this.realityRef.value
+    );
+    this.soundHooks.onHurt?.();
+    this.saveWorld();
+    this.emitSnapshot();
+  }
+
+  /** After a fall, spike or shatter: same room, last safe ground. */
+  private recoverAtSafeGround(w: WorldRun): void {
+    const { x, y, reality } = w.safe;
+    this.realityRef.value = reality;
+    this.player = createPlayerAt(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE));
+    this.player.x = x;
+    this.player.y = y;
+    w.invulnTimer = HURT_INVULN;
+    w.blink = true;
+    this.shockwave.active = false;
+    this.afterimages = [];
+    this.projectiles = [];
+    snapCameraToPlayer(this.camera, this.level, this.player);
+    this.particles.emitReform(x + this.player.w / 2, y + this.player.h / 2, reality);
+    this.soundHooks.onSetReality?.(reality);
+    this.saveWorld();
+    this.emitSnapshot();
+  }
+
+  /** Walls that belong together break together, and stay broken for good. */
+  private breakWorldWall(col: number, row: number): void {
+    const w = this.world;
+    if (!w) return;
+    const open = [[col, row]];
+    while (open.length > 0) {
+      const [c, r] = open.pop()!;
+      const key = `${c},${r}`;
+      if (this.level.tiles[r]?.[c] !== 'BREAKABLE_WALL') continue;
+      if (w.progress.broken.includes(`${this.level.id}:${key}`)) continue;
+      w.progress.broken.push(`${this.level.id}:${key}`);
+      this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
+      this.particles.emitLandDust(
+        c * TILE_SIZE + TILE_SIZE / 2,
+        r * TILE_SIZE + TILE_SIZE / 2,
+        420,
+        this.realityRef.value
+      );
+      open.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
+    }
+    this.saveWorld();
   }
 
   public respawnAtSpawn(): void {
@@ -431,14 +651,15 @@ export class GameSimulation {
     this.soundHooks.onSetReality?.(this.realityRef.value);
   }
 
-  public triggerDeath(cause: 'spike' | 'enemy' | 'phase_shatter' | 'fall' | 'restart'): void {
+  public triggerDeath(cause: DeathCause): void {
     if (this.player.dead) return;
     this.player.dead = true;
     this.player.deathTimer = DEATH_DURATION;
     this.player.deathCause = cause;
     this.player.deathX = this.player.x + this.player.w / 2;
     this.player.deathY = this.player.y + this.player.h / 2;
-    if (cause !== 'restart') {
+    // In Explore only running out of hearts counts as a death
+    if (cause !== 'restart' && (!this.world || this.world.progress.hearts === 0)) {
       this.deaths += 1;
     }
     this.hitstopTimer = HITSTOP_DURATION;
@@ -513,6 +734,26 @@ export class GameSimulation {
     if (input.restartPressed) {
       this.restartLevel();
       return;
+    }
+
+    if (this.world) {
+      const w = this.world;
+      if (w.fade) {
+        w.fade.t += dt;
+        if (w.fade.phase === 'out') {
+          if (w.fade.t >= DOOR_FADE_OUT) {
+            const action = w.fade.action;
+            w.fade = { phase: 'in', t: 0 };
+            action?.();
+          }
+          return;
+        }
+        if (w.fade.t >= DOOR_FADE_IN) w.fade = null;
+      }
+      if (w.bannerTimer > 0) w.bannerTimer = Math.max(0, w.bannerTimer - dt);
+      if (w.invulnTimer > 0 && this.hitstopTimer <= 0 && !this.player.dead) {
+        w.invulnTimer = Math.max(0, w.invulnTimer - dt);
+      }
     }
 
     if (this.relicToastTimer > 0) {
@@ -882,7 +1123,9 @@ export class GameSimulation {
           const tile = this.level.tiles[r][c];
           if (tile === 'BREAKABLE_WALL' && this.player.dashTimer > 0) {
             const key = `${c},${r}`;
-            if (!this.crumbleMap.has(key)) {
+            // Check the state, not just the key: a respawn resets entries to 'solid'
+            if (this.crumbleMap.get(key)?.state !== 'broken') {
+              if (this.world) this.breakWorldWall(c, r);
               this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
               this.addShake(4.5, this.player.dashDirX, this.player.dashDirY);
               this.particles.emitLandDust(
@@ -1025,7 +1268,9 @@ export class GameSimulation {
     if (this.player.dead) {
       this.player.deathTimer -= dt;
       if (this.player.deathTimer <= 0) {
-        this.respawnAtSpawn();
+        if (!this.world) this.respawnAtSpawn();
+        else if (this.world.progress.hearts > 0) this.recoverAtSafeGround(this.world);
+        else this.returnToRest();
       }
       return;
     }
@@ -1037,6 +1282,7 @@ export class GameSimulation {
     if (this.timerRunning) {
       this.timerMs += dt * 1000;
       if (
+        !this.world &&
         this.currentGhost.length < MAX_GHOST_SAMPLES &&
         this.timerMs - this.lastGhostSampleMs >= GHOST_SAMPLE_INTERVAL_MS
       ) {
@@ -1171,6 +1417,27 @@ export class GameSimulation {
       }
     }
 
+    if (this.world && events.checkpointHit) {
+      const p = this.world.progress;
+      const { col, row } = events.checkpointHit;
+      const isNewRest = p.rest.room !== this.level.id || p.rest.col !== col || p.rest.row !== row;
+      if (isNewRest || p.hearts < MAX_HEARTS) {
+        const healed = p.hearts < MAX_HEARTS;
+        p.rest = { room: this.level.id, col, row };
+        p.hearts = MAX_HEARTS;
+        if (healed && !isNewRest) {
+          this.particles.emitRelicPickup(
+            col * TILE_SIZE + TILE_SIZE / 2,
+            row * TILE_SIZE + TILE_SIZE / 2,
+            '#FFD166'
+          );
+          this.soundHooks.onCheckpoint?.();
+        }
+        this.saveWorld();
+        this.emitSnapshot();
+      }
+    }
+
     // Update adaptive relaxing audio filter based on water & flow speed!
     const speedRatio = Math.min(1, Math.hypot(this.player.vx, this.player.vy) / 360);
     this.soundHooks.onEnvironment?.(this.player.inWater, speedRatio);
@@ -1196,6 +1463,12 @@ export class GameSimulation {
     }
 
     if (events.collectedShards.length > 0) {
+      if (this.world) {
+        for (const s of events.collectedShards) {
+          this.world.progress.shards.push(`${this.level.id}:${s.key}`);
+        }
+        this.saveWorld();
+      }
       const collectedCount = this.shards.filter((s) => s.collected).length;
       for (const s of events.collectedShards) {
         const color =
@@ -1238,8 +1511,23 @@ export class GameSimulation {
     }
 
     if (events.died && events.deathCause) {
-      this.triggerDeath(events.deathCause);
+      if (this.world) this.loseHeart(events.deathCause);
+      else this.triggerDeath(events.deathCause);
       return;
+    }
+
+    if (this.world) {
+      const w = this.world;
+      const door = doorUnderPlayer(this.level, this.player);
+      const link = door ? w.def.links[`${this.level.id}:${door.id}`] : undefined;
+      if (link) {
+        const reality = this.realityRef.value;
+        this.fadeThen(() => this.enterRoom(link.room, link.door, reality));
+        return;
+      }
+      if (isSafeGround(this.level, this.player)) {
+        w.safe = { x: this.player.x, y: this.player.y, reality: this.realityRef.value };
+      }
     }
 
     // Update dual-reality patrolling enemies, projectiles & near-miss phase dodge juice
@@ -1262,8 +1550,9 @@ export class GameSimulation {
         this.soundHooks.onPhaseDodge?.();
       }
       if (enemyRes.hitPlayer) {
-        this.triggerDeath('enemy');
-        return;
+        if (this.world) this.loseHeart('enemy');
+        else this.triggerDeath('enemy');
+        if (this.player.dead || !this.world) return;
       }
     }
 
@@ -1378,7 +1667,7 @@ export class GameSimulation {
       fps: this.fps,
       gamepadConnected: this.gamepadConnected,
       showFirstLevelHints:
-        this.levelIndex === 0 &&
+        (this.world ? this.level.id === this.world.def.startRoom : this.levelIndex === 0) &&
         !this.level.isCustom &&
         !this.level.isRandom &&
         this.firstLevelHintAlpha > 0.05,
@@ -1387,10 +1676,22 @@ export class GameSimulation {
       bestTimeMs: this.bestTimeMs,
       lowestDeaths: this.lowestDeaths,
       hasNextLevel:
+        !this.world &&
         !this.level.isCustom &&
         !this.level.isRandom &&
         this.levelIndex < this.totalCampaignLevels - 1,
       fromEditor: this.fromEditor,
+      world: this.world
+        ? {
+            hearts: this.world.progress.hearts,
+            maxHearts: MAX_HEARTS,
+            biome: this.level.room?.biome ?? '',
+            roomsVisited: this.world.progress.visited.length,
+            roomsTotal: Object.keys(this.world.def.rooms).length,
+            shards: this.world.progress.shards.length,
+            shardsTotal: this.world.def.shardsTotal,
+          }
+        : null,
     };
   }
 

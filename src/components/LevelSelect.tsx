@@ -399,7 +399,7 @@ export function LevelSelect({
             className="flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#FFF3D6]/90 transition hover:border-[#FFD166]/60 hover:text-[#FFD166]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {view.kind === 'map' ? 'Menu' : 'World Map'}
+            {view.kind === 'map' ? 'Menu' : 'Trials'}
           </button>
           <h1 className="font-display text-xl font-bold tracking-[0.2em] text-[#FFF7DF] sm:text-2xl">
             {view.kind === 'chapter' && activeChapter
@@ -408,7 +408,7 @@ export function LevelSelect({
               ? 'Random Sanctums'
               : view.kind === 'custom'
               ? 'Custom Levels'
-              : 'World Map'}
+              : 'Trials'}
           </h1>
         </div>
 

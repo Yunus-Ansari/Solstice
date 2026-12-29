@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import type { GraphicsPreset } from '../storage/graphicsConfig';
+import { StartOverButton } from './StartOverButton';
 
 interface PauseOverlayProps {
   levelName: string;
@@ -15,6 +16,8 @@ interface PauseOverlayProps {
   onRestart: () => void;
   onNewRandomLevel?: () => void;
   onCopySeedLink?: () => void;
+  /** Set only in Explore mode, which also changes the wording below */
+  onStartOver?: () => void;
   onLevelSelect: () => void;
   onReturnToEditor: () => void;
   onOpenSoundscapes: () => void;
@@ -37,6 +40,7 @@ export function PauseOverlay({
   onRestart,
   onNewRandomLevel,
   onCopySeedLink,
+  onStartOver,
   onLevelSelect,
   onReturnToEditor,
   onOpenSoundscapes,
@@ -48,7 +52,7 @@ export function PauseOverlay({
   const [copiedSeed, setCopiedSeed] = useState(false);
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070914]/65 backdrop-blur-sm">
-      <div className="w-full max-w-xs rounded-2xl border border-[#FFF3D6]/20 bg-[#101426]/92 p-6 text-center shadow-2xl">
+      <div className="max-h-full w-full max-w-xs overflow-y-auto rounded-2xl border border-[#FFF3D6]/20 bg-[#101426]/92 p-6 text-center shadow-2xl [@media(max-height:460px)]:max-w-xl [@media(max-height:460px)]:p-4">
         <div className="text-[10px] font-mono-tech uppercase tracking-[0.28em] text-[#38F2E6]">
           Paused
         </div>
@@ -56,7 +60,7 @@ export function PauseOverlay({
           {levelName}
         </h2>
 
-        <div className="mt-5 flex flex-col gap-2.5">
+        <div className="mt-5 flex flex-col gap-2.5 [@media(max-height:460px)]:mt-3 [@media(max-height:460px)]:grid [@media(max-height:460px)]:grid-cols-2 [@media(max-height:460px)]:items-center [@media(max-height:460px)]:gap-2">
           <button
             onClick={onResume}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FFD166] to-[#E6A94B] py-2.5 text-sm font-bold uppercase tracking-wider text-[#1D1214] transition hover:brightness-110"
@@ -70,7 +74,7 @@ export function PauseOverlay({
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-semibold text-[#FFF3D6] transition hover:border-[#FFD166]/55 hover:bg-white/10"
           >
             <RotateCcw className="h-4 w-4" />
-            Restart Level
+            {onStartOver ? 'Return to Rest Point' : 'Restart Level'}
           </button>
 
           {randomSeed && onNewRandomLevel && (
@@ -112,8 +116,15 @@ export function PauseOverlay({
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-semibold text-[#FFF3D6] transition hover:border-[#38F2E6]/55 hover:bg-white/10"
             >
               <Layers className="h-4 w-4" />
-              Level Select
+              Trials
             </button>
+          )}
+
+          {onStartOver && (
+            <StartOverButton
+              onConfirm={onStartOver}
+              className="w-full rounded-xl border border-white/12 bg-white/5 py-2 text-xs font-medium text-[#FFF3D6]/75 transition hover:border-rose-300/55 hover:bg-white/10"
+            />
           )}
 
           <div className="grid grid-cols-2 gap-2">

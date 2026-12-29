@@ -5,6 +5,7 @@ import type {
   DashOrbState,
   LevelData,
   Reality,
+  RoomDoor,
   ShardCoord,
   TileType,
 } from '../engine/types';
@@ -29,8 +30,36 @@ function isWaterCell(level: LevelData, c: number, r: number): boolean {
   return false;
 }
 
+/** How far up a crumbling bridge looks for a ceiling to hang from */
+const CHAIN_ROWS = 12;
+
+/** Soft light spilling in through a room's openings, so ways out are easy to spot. */
+function drawDoorLight(
+  ctx: CanvasRenderingContext2D,
+  door: RoomDoor,
+  reality: Reality,
+  time: number
+): void {
+  const x = door.c0 * TILE_SIZE;
+  const y = door.r0 * TILE_SIZE;
+  const w = (door.c1 - door.c0 + 1) * TILE_SIZE;
+  const h = (door.r1 - door.r0 + 1) * TILE_SIZE;
+  // A round glow centred on the opening's outer edge: no hard borders inside the room
+  const sideways = door.side === 'left' || door.side === 'right';
+  const cx = door.side === 'left' ? x : door.side === 'right' ? x + w : x + w / 2;
+  const cy = door.side === 'top' ? y : door.side === 'bottom' ? y + h : y + h / 2;
+  const radius = (sideways ? h : w) * 0.95;
+  const rgb = reality === 'solar' ? '255, 224, 150' : '150, 246, 240';
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  grad.addColorStop(0, `rgba(${rgb}, ${0.62 + 0.08 * Math.sin(time * 2)})`);
+  grad.addColorStop(0.5, `rgba(${rgb}, 0.2)`);
+  grad.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+}
+
 /**
- * Renders the full tile grid with neighbor-aware beveled temple masonry,
+ * Renders the tile grid with neighbor-aware beveled temple masonry,
  * dashed wireframe outlines for inactive reality geometry, unmistakable
  * spike <-> bounce-pad duality, scanlined phase-lock fields, crystals,
  * spawn altar, and rotating astrolabe exit portal.
@@ -51,6 +80,8 @@ export function drawTiles(
     activeCheckpointKey?: string | null;
     crumbleMap?: Map<string, CrumbleBlockState>;
     dashOrbs?: DashOrbState[];
+    /** Visible area in world pixels; tiles outside it are skipped */
+    view?: { x: number; y: number; w: number; h: number };
   }
 ): void {
   const isThumb = options?.isThumbnail ?? false;
@@ -60,14 +91,23 @@ export function drawTiles(
   const activeCheckpointKey = options?.activeCheckpointKey ?? null;
   const crumbleMap = options?.crumbleMap;
   const dashOrbs = options?.dashOrbs;
+  const view = options?.view;
+  const c0 = view ? Math.max(0, Math.floor(view.x / TILE_SIZE) - 2) : 0;
+  const c1 = view ? Math.min(level.cols - 1, Math.ceil((view.x + view.w) / TILE_SIZE) + 2) : level.cols - 1;
+  const r0 = view ? Math.max(0, Math.floor(view.y / TILE_SIZE) - 2) : 0;
+  const r1 = view ? Math.min(level.rows - 1, Math.ceil((view.y + view.h) / TILE_SIZE) + 2) : level.rows - 1;
   const collectedKeys = new Set<string>();
   for (const s of shards) {
     if (s.collected) collectedKeys.add(s.key);
   }
 
+  if (!isThumb) {
+    for (const door of level.room?.doors ?? []) drawDoorLight(ctx, door, reality, time);
+  }
+
   // Pass 1: Phase-lock & dual-reality media backgrounds (always behind solid geometry)
-  for (let r = 0; r < level.rows; r++) {
-    for (let c = 0; c < level.cols; c++) {
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
       if (tile === 'PHASE_LOCK_ZONE') {
         drawPhaseLockTile(ctx, level, c, r, pal, time, phaseLockDenyTimer, isThumb);
@@ -80,8 +120,8 @@ export function drawTiles(
   }
 
   // Pass 2: Inactive wireframe blocks (slightly behind active solids)
-  for (let r = 0; r < level.rows; r++) {
-    for (let c = 0; c < level.cols; c++) {
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
       if (
         (tile === 'SOLAR_SOLID' && reality === 'eclipse') ||
@@ -93,8 +133,10 @@ export function drawTiles(
   }
 
   // Pass 3: Active solid masonry blocks
-  for (let r = 0; r < level.rows; r++) {
-    for (let c = 0; c < level.cols; c++) {
+  for (let r = r0; r <= Math.min(level.rows - 1, r1 + CHAIN_ROWS); r++) {
+    for (let c = c0; c <= c1; c++) {
+      // Below the screen only crumbling bridges matter: their chains reach up into view
+      if (r > r1 && level.tiles[r][c] !== 'CRUMBLE_BLOCK') continue;
       const tile = level.tiles[r][c];
       if (tile === 'UNIVERSAL_SOLID') {
         drawUniversalSolid(ctx, level, c, r, pal, reality, isThumb);
@@ -165,8 +207,8 @@ export function drawTiles(
   }
 
   // Pass 4: Spikes, Bounce Pads, Spawn Altar, Exit Portal, Shards
-  for (let r = 0; r < level.rows; r++) {
-    for (let c = 0; c < level.cols; c++) {
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
       const tx = c * TILE_SIZE;
       const ty = r * TILE_SIZE;
@@ -934,7 +976,7 @@ function drawCrumbleBlock(
   // Draw hanging iron chains connecting edge/solo bridge spans up to the ceiling (never hangs in thin air!)
   if (!isThumb && isEdgeOrSolo) {
     let anchorRow = -1;
-    for (let rr = r - 1; rr >= 0 && r - rr <= 12; rr--) {
+    for (let rr = r - 1; rr >= 0 && r - rr <= CHAIN_ROWS; rr--) {
       if (isBridgeOrSolid(level.tiles[rr][c])) {
         anchorRow = rr;
         break;

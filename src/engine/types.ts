@@ -27,7 +27,8 @@ export type TileType =
   | 'SHARD_UNIVERSAL'
   | 'AUDIO_RELIC'
   | 'SPAWN'
-  | 'EXIT_PORTAL';
+  | 'EXIT_PORTAL'
+  | 'DOOR';
 
 export type GameMode =
   | 'title'
@@ -52,6 +53,18 @@ export interface GhostFrame {
   reality: Reality;
 }
 
+export type DoorSide = 'left' | 'right' | 'top' | 'bottom';
+
+/** An opening at the edge of a world room (tile bounds are inclusive). */
+export interface RoomDoor {
+  id: string;
+  side: DoorSide;
+  c0: number;
+  r0: number;
+  c1: number;
+  r1: number;
+}
+
 export interface LevelData {
   id: string;
   name: string;
@@ -68,6 +81,19 @@ export interface LevelData {
   isScrolling?: boolean;
   audioRelicId?: string;
   parTimeMs?: number;
+  /** Present only on connected world rooms (Explore mode). */
+  room?: { biome: string; doors: RoomDoor[] };
+}
+
+/** HUD state for Explore mode; null while playing a Trial. */
+export interface WorldHud {
+  hearts: number;
+  maxHearts: number;
+  biome: string;
+  roomsVisited: number;
+  roomsTotal: number;
+  shards: number;
+  shardsTotal: number;
 }
 
 export interface InputState {
@@ -284,6 +310,7 @@ export interface GameSnapshot {
   lowestDeaths: number | null;
   hasNextLevel: boolean;
   fromEditor: boolean;
+  world: WorldHud | null;
 }
 
 export interface PhysicsEvents {

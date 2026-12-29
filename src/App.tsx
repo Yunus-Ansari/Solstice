@@ -18,6 +18,7 @@ import { MobileControls } from './components/MobileControls';
 import { PauseOverlay } from './components/PauseOverlay';
 import { RotatePrompt } from './components/RotatePrompt';
 import { SoundscapeDrawer } from './components/SoundscapeDrawer';
+import { StartOverButton } from './components/StartOverButton';
 import { TitleScreen } from './components/TitleScreen';
 import { FixedTimestepLoop } from './engine/gameLoop';
 import { InputManager, type PlayerInputSource } from './engine/input';
@@ -39,6 +40,7 @@ import type {
 } from './engine/types';
 import { CAMPAIGN_LEVELS } from './levels/campaign';
 import { generateSmartLevel } from './levels/generator';
+import { SOLSTICE_WORLD } from './levels/worldRooms';
 import { SolsticeRenderer } from './render/renderer';
 import {
   fetchCloudSession,
@@ -68,6 +70,7 @@ import {
   getTotalShardsCollected,
   loadActiveStyleId,
   loadActiveTrackId,
+  clearWorldProgress,
   loadAllRecords,
   loadCustomLevels,
   loadGhostReplay,
@@ -75,6 +78,7 @@ import {
   loadTouchControlsPreference,
   loadUnlockedTracks,
   loadVolumePreference,
+  loadWorldProgress,
   saveActiveStyleId,
   saveActiveTrackId,
   saveCustomLevel,
@@ -82,6 +86,7 @@ import {
   saveMutedPreference,
   saveTouchControlsPreference,
   saveVolumePreference,
+  saveWorldProgress,
   unlockTrackForever,
 } from './storage/storage';
 
@@ -531,6 +536,10 @@ export default function App() {
           audio.playDeath();
           inputRef.current?.rumble(0.75, 0.55, 160);
         },
+        onHurt: () => {
+          audio.playDeath();
+          inputRef.current?.rumble(0.5, 0.35, 110);
+        },
         onComplete: () => {
           audio.playComplete();
           inputRef.current?.rumble(0.35, 0.2, 120);
@@ -541,6 +550,7 @@ export default function App() {
         setSnap(s);
         setMode(s.mode);
       },
+      onWorldChange: saveWorldProgress,
       onLevelComplete: (info) => {
         if (info.level.id === 'sandbox-1') {
           return {
@@ -730,6 +740,19 @@ export default function App() {
     }
     startLevel(CAMPAIGN_LEVELS[targetIdx], targetIdx, false);
   }, [startLevel]);
+
+  const handleExplore = useCallback(() => {
+    unlockAudio();
+    inputRef.current?.clearTouchInput();
+    inputRef.current?.setTwoPlayerSources('any', 'arrows');
+    simRef.current?.startWorld(SOLSTICE_WORLD, loadWorldProgress());
+    loopRef.current?.resetAccumulator();
+  }, [unlockAudio]);
+
+  const handleStartWorldOver = useCallback(() => {
+    clearWorldProgress();
+    handleExplore();
+  }, [handleExplore]);
 
   const handlePlay2P = useCallback((p2Mode: 'coop' | 'versus') => {
     setTwoPlayerSetupMode(p2Mode);
@@ -927,10 +950,12 @@ export default function App() {
                   </span>
                 </div>
                 <span className="font-mono-tech text-[10px] text-[#38F2E6]">
-                  {snap.levelIndex + 1} / {CAMPAIGN_LEVELS.length}
+                  {snap.world
+                    ? `Rooms ${snap.world.roomsVisited} / ${snap.world.roomsTotal}`
+                    : `${snap.levelIndex + 1} / ${CAMPAIGN_LEVELS.length}`}
                 </span>
               </div>
-              {snap.isScrolling && (
+              {snap.isScrolling && !snap.world && (
                 <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-[#FFD166] to-[#38F2E6] transition-all duration-100"
@@ -996,6 +1021,7 @@ export default function App() {
                     }
                   : undefined
               }
+              onStartOver={snap.world ? handleStartWorldOver : undefined}
               onLevelSelect={handleOpenLevels}
               onReturnToEditor={handleReturnToEditor}
               onOpenSoundscapes={() => setShowSoundscapes(true)}
@@ -1042,14 +1068,20 @@ export default function App() {
               onClick={handleRestart}
               className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
             >
-              Restart
+              {snap.world ? 'Rest point' : 'Restart'}
             </button>
             <button
               onClick={handleOpenLevels}
               className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
             >
-              Levels
+              Trials
             </button>
+            {snap.world && (
+              <StartOverButton
+                onConfirm={handleStartWorldOver}
+                className="col-span-2 rounded-xl border border-white/12 bg-white/5 py-2.5 text-xs font-medium text-[#FFF3D6]/85"
+              />
+            )}
             <button
               onClick={() => setShowSoundscapes(true)}
               className="rounded-xl border border-[#C4B5FD]/35 bg-[#C4B5FD]/10 py-2.5 text-xs font-semibold text-[#DDD6FE]"
@@ -1151,6 +1183,7 @@ export default function App() {
             gamepadConfig={gamepadConfig}
             onOpenDownload={isNativeOrInstalledApp ? undefined : () => setShowDownload(true)}
             onOpenSettings={() => setShowControllerSettings(true)}
+            onExplore={handleExplore}
             onPlay={handlePlay}
             onPlay2P={handlePlay2P}
             onPlayRandom={() => handleGenerateRandom()}
@@ -1209,11 +1242,16 @@ export default function App() {
             hudInfo={
               isPortraitMobile
                 ? {
-                    levelLabel: `${snap.levelIndex + 1} · ${snap.levelName}`,
+                    levelLabel: snap.world
+                      ? snap.levelName
+                      : `${snap.levelIndex + 1} · ${snap.levelName}`,
+                    hearts: snap.world
+                      ? { left: snap.world.hearts, max: snap.world.maxHearts }
+                      : undefined,
                     timerMs: snap.timerMs,
                     deaths: snap.deaths,
-                    shardsCollected: snap.shardsCollected,
-                    totalShards: snap.totalShards,
+                    shardsCollected: snap.world?.shards ?? snap.shardsCollected,
+                    totalShards: snap.world?.shardsTotal ?? snap.totalShards,
                     muted,
                     onToggleMute: toggleMute,
                     onRestart: handleRestart,
@@ -1280,7 +1318,7 @@ export default function App() {
       {showLeaderboard && (
         <LeaderboardModal
           levels={CAMPAIGN_LEVELS}
-          initialLevelId={snap?.levelId && !snap.isCustom && !snap.isRandom ? snap.levelId : CAMPAIGN_LEVELS[0].id}
+          initialLevelId={snap?.levelId && !snap.isCustom && !snap.isRandom && !snap.world ? snap.levelId : CAMPAIGN_LEVELS[0].id}
           currentUsername={cloudUser?.username ?? null}
           onClose={() => setShowLeaderboard(false)}
         />
