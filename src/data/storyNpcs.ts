@@ -18,6 +18,8 @@ export interface StoryNpcDef {
   line: string;
   /** Optional chapter label shown quietly above speaker name */
   chapter?: string;
+  /** Extra height for the speech bubble, to clear something tall beside them */
+  bubbleLift?: number;
 }
 
 export const STORY_NPCS: StoryNpcDef[] = [
@@ -29,7 +31,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     anchor: 'spawn',
     offsetCols: -2,
     chapter: 'DAWN RUINS',
-    line: 'The way behind you is sealed, pilgrim. Follow the light to the right.',
+    line: 'This gate opens from far away, pilgrim. Its lever stands past the last caravan. Follow the light to the right.',
   },
   {
     levelId: 'first-light',
@@ -44,8 +46,30 @@ export const STORY_NPCS: StoryNpcDef[] = [
     kind: 'keeper',
     name: 'Lantern Keeper',
     anchor: 'checkpoint',
-    offsetCols: -2,
-    line: 'Rest by the lantern and your hearts return. Paths lead up, onward, and below: dash at the cracked floor.',
+    // Beyond the bench: close enough to talk to someone resting, with a clear gap
+    offsetCols: 3.9,
+    bubbleLift: 14,
+    line: 'Sit on the bench and your hearts return. If you fall, you will wake here. Paths lead up, onward, and below: dash at the cracked floor.',
+  },
+  {
+    levelId: 'starfall-vault',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'checkpoint',
+    offsetCols: 3.9,
+    bubbleLift: 14,
+    chapter: 'MIRROR CANYON',
+    line: 'Four lamps went out in this hall. Your lantern can wake them. When all four burn, the inner gate will open.',
+  },
+  {
+    levelId: 'hollow-gate',
+    kind: 'spirit',
+    name: 'Echo Spirit',
+    anchor: 'checkpoint',
+    offsetCols: 4.4,
+    bubbleLift: 14,
+    chapter: 'HOLLOW UNDERWORLD',
+    line: 'The lake is deeper than it looks. Swim down, in the Sun, and there is a way under the wall.',
   },
   {
     levelId: 'twin-minarets',
@@ -87,7 +111,7 @@ export const STORY_NPCS: StoryNpcDef[] = [
     name: 'Dawn Monolith',
     anchor: 'spawn',
     offsetCols: -1.3,
-    line: 'Here the canyon remembers one sky. Shift boldly; spikes become springs.',
+    line: 'Here the canyon remembers one sky. Shift boldly; thorns become flowers.',
   },
   {
     levelId: 'level-4',

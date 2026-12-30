@@ -1,5 +1,6 @@
 import { createCamera, snapCameraToPlayer, updateCamera, type CameraState } from './camera';
 import {
+  BLOOM_SPRING_TIME,
   CRUMBLE_DELAY,
   CRUMBLE_RESPAWN,
   DASH_ORB_RESPAWN,
@@ -14,7 +15,6 @@ import { findSpeaker, placeNpcs } from './speech';
 import { ParticleSystem } from './particles';
 import { createPlayerAt, findSpawnTile, stepPlayerPhysics, updateScarf } from './physics';
 import type {
-  Afterimage,
   CrumbleBlockState,
   DashOrbState,
   DeathCause,
@@ -33,6 +33,13 @@ import type {
   ShockwaveState,
 } from './types';
 import {
+  BENCH_REACH,
+  findBench,
+  findLever,
+  lampsOf,
+  NOTICE_TIME,
+  type Bench,
+  type Lever,
   arrivalAt,
   createWorldProgress,
   DOOR_FADE_IN,
@@ -58,6 +65,15 @@ export interface WorldRun {
   safe: { x: number; y: number; reality: Reality };
   fade: { phase: 'out' | 'in'; t: number; action?: () => void } | null;
   bannerTimer: number;
+  /** The bench beside this room's rest lantern */
+  bench: Bench | null;
+  lever: Lever | null;
+  /** When this room's lever was pulled, in game time; -99 long ago */
+  leverAt: number;
+  notice: { text: string; t: number } | null;
+  /** Set while the traveler rests; hearts come back one at a time */
+  sit: { t: number; nextHeart: number } | null;
+  upHeld: boolean;
 }
 
 export interface SoundHooks {
@@ -88,6 +104,8 @@ export interface SoundHooks {
   onDeath?: (cause: string) => void;
   /** Lost a heart in Explore mode but still standing */
   onHurt?: () => void;
+  /** One heart came back while resting on a bench */
+  onHeart?: (hearts: number) => void;
   onComplete?: () => void;
   onSetReality?: (reality: Reality) => void;
 }
@@ -128,8 +146,6 @@ export class GameSimulation {
   public camera: CameraState = { x: 0, y: 0, lookX: 0, peekY: 0 };
   public camera2: CameraState = { x: 0, y: 0, lookX: 0, peekY: 0 };
   public activeCheckpointKey: string | null = null;
-  public afterimages: Afterimage[] = [];
-  private afterimageTimer = 0;
   public relicCoord: { col: number; row: number } | null = null;
   public relicCollected = false;
   public relicAlreadyOwned = false;
@@ -169,6 +185,8 @@ export class GameSimulation {
   public activeTrackId = 'dawn-sanctum';
   public activeStyleId = 'classic';
   public activePetId = 'firefly';
+  /** Flowers still springing back: "col,row" to seconds since they threw somebody */
+  public readonly bloomAges = new Map<string, number>();
   public p2StyleId = 'sable';
   public twoPlayerMode: 'off' | 'coop' | 'versus' = 'off';
   public player2: PlayerState | null = null;
@@ -307,10 +325,10 @@ export class GameSimulation {
     this.shards = [];
     this.crumbleMap.clear();
     this.dashOrbs = [];
+    this.bloomAges.clear();
     this.enemies = createEnemiesFromLevel(level);
     this.projectiles = [];
     this.activeCheckpointKey = null;
-    this.afterimages = [];
     this.camera = createCamera(level, this.player);
     this.portalCoords = [];
     this.relicCoord = null;
@@ -459,6 +477,12 @@ export class GameSimulation {
       safe: { x: 0, y: 0, reality: 'solar' },
       fade: null,
       bannerTimer: 0,
+      bench: null,
+      lever: null,
+      leverAt: -99,
+      notice: null,
+      sit: null,
+      upHeld: false,
     };
     this.timerMs = progress.timeMs;
     this.deaths = progress.deaths;
@@ -480,7 +504,7 @@ export class GameSimulation {
     const p = w.progress;
     const room = w.def.rooms[roomId];
     const carryVx = Math.abs(this.player.vx);
-    const byDoor = doorId ? arrivalAt(room, doorId) : null;
+    const byDoor = doorId ? arrivalAt(room, doorId, this.player.facing) : null;
     const at: Arrival = byDoor ?? { col: p.rest.col, row: p.rest.row, facing: 1 };
 
     // Loading a room resets the run counters, then reads them back from progress
@@ -489,6 +513,7 @@ export class GameSimulation {
     if (!p.visited.includes(roomId)) p.visited.push(roomId);
     p.room = roomId;
     p.door = byDoor ? doorId : null;
+    if (byDoor && w.def.gates.behind[roomId]?.includes(doorId!) && !p.opened.includes(roomId)) p.opened.push(roomId);
 
     this.loadLevel(room, {
       mode: 'playing',
@@ -502,6 +527,10 @@ export class GameSimulation {
     w.invulnTimer = 0.5;
     w.blink = false;
     w.bannerTimer = ROOM_BANNER_TIME;
+    w.bench = findBench(room);
+    w.lever = findLever(w.def, room);
+    w.leverAt = -99;
+    w.sit = null;
     this.saveWorld();
   }
 
@@ -516,6 +545,7 @@ export class GameSimulation {
       if (room !== this.level.id) continue;
       this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
     }
+    if (p.opened.includes(this.level.id)) this.openGatesHere();
     if (p.rest.room === this.level.id) {
       this.activeCheckpointKey = `${p.rest.col},${p.rest.row}`;
     }
@@ -533,6 +563,75 @@ export class GameSimulation {
     this.onWorldChange?.(p);
   }
 
+  private openGatesHere(): void {
+    this.crumbleMap.set('__gates_open__', { key: '__gates_open__', col: -1, row: -1, state: 'broken', timer: 999999 });
+  }
+
+  /** Opens the gate of a room for good, whether the player is in that room or far away. */
+  private openWorldGate(w: WorldRun, room: string): void {
+    if (w.progress.opened.includes(room)) return;
+    w.progress.opened.push(room);
+    if (room === this.level.id) {
+      this.openGatesHere();
+      this.addShake(5, 0, 1);
+      this.soundHooks.onCrumble?.();
+    } else {
+      w.notice = { text: 'Far away, a gate grinds open.', t: NOTICE_TIME };
+    }
+    this.saveWorld();
+    this.emitSnapshot();
+  }
+
+  /** How near the traveler is to a lever that can still be pulled: 0 out of reach, 1 beside it */
+  public get leverPrompt(): number {
+    const w = this.world;
+    if (!w?.lever || this.player.dead || !this.player.grounded || w.progress.opened.includes(w.lever.opens)) return 0;
+    const dx = Math.abs(this.player.x + this.player.w / 2 - w.lever.x);
+    const dy = Math.abs(this.player.y + this.player.h - w.lever.floorY);
+    return dy > 4 ? 0 : Math.max(0, Math.min(1, (BENCH_REACH + 10 - dx) / 10));
+  }
+
+  /** Up is also what the pilgrim does with their hands: pull a lever, or sit down on a bench. */
+  private stepHands(w: WorldRun, input: InputState, dt: number): InputState {
+    const up = input.moveY < -0.5;
+    const upPressed = up && !w.upHeld;
+    w.upHeld = up;
+    if (upPressed && !w.sit && Math.abs(input.moveX) <= 0.3 && this.leverPrompt >= 1) {
+      w.leverAt = this.time;
+      this.player.vx = 0;
+      this.particles.emitWallSpark(w.lever!.x, w.lever!.floorY - 12, 1, this.realityRef.value);
+      this.soundHooks.onCheckpoint?.();
+      this.openWorldGate(w, w.lever!.opens);
+      return { ...input, jumpPressed: false, jumpHeld: false };
+    }
+    return this.stepBench(w, input, dt, upPressed);
+  }
+
+  /** Lamps catch fire from the pilgrim's lantern. When a whole room of them burns, its gate may open. */
+  private lightLamp(w: WorldRun, col: number, row: number): void {
+    const key = `${this.level.id}:${col},${row}`;
+    const { lamps } = w.progress;
+    if (lamps.includes(key)) return;
+    lamps.push(key);
+    const all = lampsOf(this.level);
+    const lit = all.filter((k) => lamps.includes(k)).length;
+    this.particles.emitRelicPickup((col + 0.5) * TILE_SIZE, (row + 0.3) * TILE_SIZE, '#FFD98A');
+    this.soundHooks.onHeart?.(Math.min(4, lit));
+    if (w.def.gates.lamps.includes(this.level.id)) {
+      if (lit === all.length) this.openWorldGate(w, this.level.id);
+      else w.notice = { text: `${lit} of ${all.length} lamps burn.`, t: NOTICE_TIME * 0.6 };
+    }
+    this.saveWorld();
+  }
+
+  private breakJar(col: number, row: number): void {
+    const key = `${col},${row}`;
+    if (this.crumbleMap.has(key)) return;
+    this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
+    this.particles.emitJarBreak((col + 0.5) * TILE_SIZE, (row + 0.7) * TILE_SIZE, this.player.vx, this.realityRef.value);
+    this.soundHooks.onCrumble?.();
+  }
+
   private fadeThen(action: () => void): void {
     if (this.world) this.world.fade = { phase: 'out', t: 0, action };
   }
@@ -545,6 +644,67 @@ export class GameSimulation {
       w.progress.hearts = MAX_HEARTS;
       this.enterRoom(w.progress.rest.room, null, 'solar');
     });
+  }
+
+  /** How near the traveler is to sitting: 0 out of reach, 1 right at the bench */
+  public get sitPrompt(): number {
+    const w = this.world;
+    if (!w?.bench || w.sit || this.player.dead || !this.player.grounded) return 0;
+    const dx = Math.abs(this.player.x + this.player.w / 2 - w.bench.x);
+    const dy = Math.abs(this.player.y + this.player.h - w.bench.floorY);
+    return dy > 4 ? 0 : Math.max(0, Math.min(1, (BENCH_REACH + 10 - dx) / 10));
+  }
+
+  private rememberRest(w: WorldRun, col: number, row: number): void {
+    w.progress.rest = { room: this.level.id, col, row };
+    this.activeCheckpointKey = `${col},${row}`;
+    this.saveWorld();
+    this.emitSnapshot();
+  }
+
+  /**
+   * Sitting on a rest bench. Up sits (and does not jump there); moving, jumping, dashing or
+   * pressing down stands up again. Returns the input the rest of the step should use.
+   */
+  private stepBench(w: WorldRun, input: InputState, dt: number, upPressed: boolean): InputState {
+    const p = this.player;
+    const calm = { ...input, jumpPressed: false, jumpHeld: false, dashPressed: false, shiftPressed: false };
+
+    if (!w.sit) {
+      // Running past with up held is a jump, not a wish to sit
+      if (!w.bench || !upPressed || Math.abs(input.moveX) > 0.3 || this.sitPrompt < 1) return input;
+      w.sit = { t: 0, nextHeart: 0.45 };
+      p.vx = 0;
+      p.facing = w.bench.lanternX > w.bench.x ? 1 : -1;
+      this.rememberRest(w, w.bench.col, w.bench.row);
+      this.soundHooks.onCheckpoint?.();
+    }
+
+    const { bench, sit, progress } = w;
+    sit.t += dt;
+    const wantsUp =
+      input.jumpPressed || input.dashPressed || Math.abs(input.moveX) > 0.4 || input.moveY > 0.5;
+    if (!bench || p.dead || !p.grounded || (sit.t > 0.35 && wantsUp)) {
+      w.sit = null;
+      p.sitting = 0;
+      return calm;
+    }
+
+    p.sitting = Math.min(1, sit.t / 0.22);
+    p.x += (bench.x - p.w / 2 - p.x) * (1 - Math.exp(-16 * dt));
+    p.vx = 0;
+    // Nothing can hurt you while you rest
+    w.invulnTimer = Math.max(w.invulnTimer, 0.2);
+    w.blink = false;
+    if (progress.hearts < MAX_HEARTS && sit.t >= sit.nextHeart) {
+      sit.nextHeart += 0.28;
+      progress.hearts++;
+      this.particles.emitRelicPickup(p.x + p.w / 2, p.y - 6, '#FF8FA3');
+      this.soundHooks.onHeart?.(progress.hearts);
+      this.saveWorld();
+      this.emitSnapshot();
+    }
+    return { ...calm, moveX: 0, moveY: 0 };
   }
 
   private loseHeart(cause: DeathCause): void {
@@ -590,7 +750,6 @@ export class GameSimulation {
     w.invulnTimer = HURT_INVULN;
     w.blink = true;
     this.shockwave.active = false;
-    this.afterimages = [];
     this.projectiles = [];
     snapCameraToPlayer(this.camera, this.level, this.player);
     this.particles.emitReform(x + this.player.w / 2, y + this.player.h / 2, reality);
@@ -631,7 +790,6 @@ export class GameSimulation {
       this.player.x = Math.max(4, this.player.x - 10);
     }
     this.shockwave.active = false;
-    this.afterimages = [];
     // Restore all crumbling blocks & dash orbs on respawn
     for (const c of this.crumbleMap.values()) {
       c.state = 'solid';
@@ -742,6 +900,8 @@ export class GameSimulation {
       if (w.fade) {
         w.fade.t += dt;
         if (w.fade.phase === 'out') {
+          // Still steering: decides which side of a floor opening they climb out on
+          if (input.moveX !== 0) this.player.facing = input.moveX > 0 ? 1 : -1;
           if (w.fade.t >= DOOR_FADE_OUT) {
             const action = w.fade.action;
             w.fade = { phase: 'in', t: 0 };
@@ -755,6 +915,8 @@ export class GameSimulation {
       if (w.invulnTimer > 0 && this.hitstopTimer <= 0 && !this.player.dead) {
         w.invulnTimer = Math.max(0, w.invulnTimer - dt);
       }
+      if (w.notice && (w.notice.t -= dt) <= 0) w.notice = null;
+      input = this.stepHands(w, input, dt);
     }
 
     if (this.relicToastTimer > 0) {
@@ -823,6 +985,7 @@ export class GameSimulation {
         }
       } else {
         const prevR2 = this.realityRef.value;
+        const p2Grounded = p2.grounded;
         const ev2 = stepPlayerPhysics(
           p2,
           input2,
@@ -834,7 +997,17 @@ export class GameSimulation {
         );
         updateScarf(p2, dt);
         if (ev2.jumped || ev2.wallJumped) this.soundHooks.onJump?.();
-        if (ev2.dashed) this.soundHooks.onDash?.();
+        if (ev2.dashed) {
+          this.particles.emitDash(
+            p2.x + p2.w / 2,
+            p2.y + p2.h / 2,
+            ev2.dashDirX,
+            ev2.dashDirY,
+            p2Grounded ? p2.y + p2.h : null,
+            this.realityRef.value
+          );
+          this.soundHooks.onDash?.();
+        }
         if (ev2.bounced) this.soundHooks.onBounce?.();
         if (ev2.shifted) {
           const p2cx = p2.x + p2.w / 2;
@@ -1137,6 +1310,10 @@ export class GameSimulation {
               );
               this.soundHooks.onCrumble?.();
             }
+          } else if (tile === 'LAMP') {
+            if (this.world) this.lightLamp(this.world, c, r);
+          } else if (tile === 'JAR') {
+            if (this.player.dashTimer > 0 || this.player.vy > 200) this.breakJar(c, r);
           } else if (tile === 'SWITCH_PLATE') {
             const isBossFight = (this.level.id === 'level-16' || this.level.id === 'level-20') && !this.bossDefeated;
             if (isBossFight) {
@@ -1239,6 +1416,12 @@ export class GameSimulation {
       }
     }
 
+    // Flowers spring back after throwing somebody
+    for (const [key, age] of this.bloomAges) {
+      if (age > BLOOM_SPRING_TIME) this.bloomAges.delete(key);
+      else this.bloomAges.set(key, age + dt);
+    }
+
     // Update dash refill orb respawn timers
     for (const orb of this.dashOrbs) {
       if (!orb.active) {
@@ -1247,17 +1430,6 @@ export class GameSimulation {
           orb.active = true;
           orb.respawnTimer = 0;
         }
-      }
-    }
-
-    // Fade dash afterimages
-    for (let i = this.afterimages.length - 1; i >= 0; i--) {
-      const a = this.afterimages[i];
-      a.life += dt;
-      if (a.life >= a.maxLife) {
-        const last = this.afterimages.length - 1;
-        if (i !== last) this.afterimages[i] = this.afterimages[last];
-        this.afterimages.pop();
       }
     }
 
@@ -1303,6 +1475,7 @@ export class GameSimulation {
     }
 
     const prevReality = this.realityRef.value;
+    const wasGrounded = this.player.grounded;
     const events = stepPlayerPhysics(
       this.player,
       input,
@@ -1313,22 +1486,6 @@ export class GameSimulation {
       { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs }
     );
     updateScarf(this.player, dt, this.time);
-
-    // Emit crisp translucent afterimages while dashing
-    if (this.player.dashTimer > 0) {
-      this.afterimageTimer -= dt;
-      if (this.afterimageTimer <= 0) {
-        this.afterimageTimer = 0.026;
-        this.afterimages.push({
-          x: this.player.x,
-          y: this.player.y,
-          facing: this.player.facing,
-          reality: this.realityRef.value,
-          life: 0,
-          maxLife: 0.22,
-        });
-      }
-    }
 
     const pcx = this.player.x + this.player.w / 2;
     const pcy = this.player.y + this.player.h / 2;
@@ -1368,7 +1525,8 @@ export class GameSimulation {
     }
 
     if (events.landed && events.landImpact > 140) {
-      this.particles.emitLandDust(pcx, feetY, events.landImpact, this.realityRef.value);
+      // No dust under water
+      if (!this.player.inWater) this.particles.emitLandDust(pcx, feetY, events.landImpact, this.realityRef.value);
       this.soundHooks.onLand?.(events.landImpact);
     }
 
@@ -1384,7 +1542,14 @@ export class GameSimulation {
     if (events.dashed) {
       this.hitstopTimer = 0.032;
       this.addShake(4.2, -events.dashDirX, -events.dashDirY);
-      this.particles.emitPhaseShiftBurst(pcx, pcy, this.realityRef.value);
+      this.particles.emitDash(
+        pcx,
+        pcy,
+        events.dashDirX,
+        events.dashDirY,
+        wasGrounded ? feetY : null,
+        this.realityRef.value
+      );
       this.soundHooks.onDash?.();
       this.emitSnapshot();
     }
@@ -1421,21 +1586,9 @@ export class GameSimulation {
     if (this.world && events.checkpointHit) {
       const p = this.world.progress;
       const { col, row } = events.checkpointHit;
-      const isNewRest = p.rest.room !== this.level.id || p.rest.col !== col || p.rest.row !== row;
-      if (isNewRest || p.hearts < MAX_HEARTS) {
-        const healed = p.hearts < MAX_HEARTS;
-        p.rest = { room: this.level.id, col, row };
-        p.hearts = MAX_HEARTS;
-        if (healed && !isNewRest) {
-          this.particles.emitRelicPickup(
-            col * TILE_SIZE + TILE_SIZE / 2,
-            row * TILE_SIZE + TILE_SIZE / 2,
-            '#FFD166'
-          );
-          this.soundHooks.onCheckpoint?.();
-        }
-        this.saveWorld();
-        this.emitSnapshot();
+      // Touching the lantern saves the spot; only sitting on its bench brings hearts back
+      if (p.rest.room !== this.level.id || p.rest.col !== col || p.rest.row !== row) {
+        this.rememberRest(this.world, col, row);
       }
     }
 
@@ -1456,8 +1609,10 @@ export class GameSimulation {
     }
 
     if (events.bounced) {
-      const padColor = this.realityRef.value === 'solar' ? '#38F2E6' : '#FFD166';
-      this.particles.emitBounceBurst(events.bounceX, events.bounceY, padColor);
+      const col = Math.floor(events.bounceX / TILE_SIZE);
+      const row = Math.floor(events.bounceY / TILE_SIZE);
+      this.bloomAges.set(`${col},${row}`, 0);
+      this.particles.emitBloomBurst(events.bounceX, events.bounceY, this.realityRef.value);
       this.hitstopTimer = HITSTOP_DURATION;
       this.addShake(5.5, 0, -1);
       this.soundHooks.onBounce?.();

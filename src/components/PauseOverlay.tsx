@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Map as MapIcon, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import type { GraphicsPreset } from '../storage/graphicsConfig';
 import { StartOverButton } from './StartOverButton';
 
@@ -16,6 +16,7 @@ interface PauseOverlayProps {
   onRestart: () => void;
   onNewRandomLevel?: () => void;
   onCopySeedLink?: () => void;
+  onOpenMap?: () => void;
   /** Set only in Explore mode, which also changes the wording below */
   onStartOver?: () => void;
   onLevelSelect: () => void;
@@ -40,6 +41,7 @@ export function PauseOverlay({
   onRestart,
   onNewRandomLevel,
   onCopySeedLink,
+  onOpenMap,
   onStartOver,
   onLevelSelect,
   onReturnToEditor,
@@ -68,6 +70,16 @@ export function PauseOverlay({
             <Play className="h-4 w-4 fill-current" />
             Resume
           </button>
+
+          {onOpenMap && (
+            <button
+              onClick={onOpenMap}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#FFD166]/45 bg-[#FFD166]/10 py-2.5 text-sm font-semibold text-[#FFE8A3] transition hover:bg-[#FFD166]/20"
+            >
+              <MapIcon className="h-4 w-4" />
+              Map
+            </button>
+          )}
 
           <button
             onClick={onRestart}

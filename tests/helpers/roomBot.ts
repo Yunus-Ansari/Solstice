@@ -1,6 +1,6 @@
 import { FIXED_DT, TILE_SIZE } from '../../src/engine/constants';
 import { createPlayerAt, stepPlayerPhysics } from '../../src/engine/physics';
-import type { CrumbleBlockState, InputState, LevelData, PlayerState, Reality } from '../../src/engine/types';
+import type { CrumbleBlockState, DashOrbState, InputState, LevelData, PlayerState, Reality } from '../../src/engine/types';
 import { doorUnderPlayer } from '../../src/engine/world';
 
 export interface Move {
@@ -56,6 +56,8 @@ export interface BotResult {
   /** The moves that led to each door */
   routes: Map<string, Move[]>;
   shards: Set<string>;
+  /** Levers and lamps the bot got to, as "col,row" */
+  touched: Set<string>;
   /** One start per tile and reality the bot was able to stand on */
   stands: BotStart[];
   states: number;
@@ -105,12 +107,18 @@ export function exploreRoom(
     maxStates?: number;
     stopAtAnyDoor?: boolean;
     exhaust?: boolean;
+    /** Leave the gates inside the room shut. Without this the bot finds them open */
+    gatesShut?: boolean;
     /** Stop as soon as the bot stands on one of these spots (see spotKey) */
     stopAt?: Set<string>;
     reachedStop?: () => void;
   } = {}
 ): BotResult {
   const crumbleMap = new Map<string, CrumbleBlockState>();
+  if (!opts.gatesShut) {
+    crumbleMap.set('__gates_open__', { key: '__gates_open__', col: -1, row: -1, state: 'broken', timer: 999999 });
+  }
+  const orbs: DashOrbState[] = [];
   const shardTiles: Array<{ key: string; col: number; row: number; tile: string }> = [];
   room.tiles.forEach((row, r) =>
     row.forEach((t, c) => {
@@ -118,11 +126,12 @@ export function exploreRoom(
       if (t === 'BREAKABLE_WALL') {
         crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
       }
+      if (t === 'DASH_ORB') orbs.push({ key, col: c, row: r, active: true, respawnTimer: 0 });
       if (t.startsWith('SHARD_')) shardTiles.push({ key, col: c, row: r, tile: t });
     })
   );
   const doorTotal = room.room?.doors.length ?? 0;
-  const res: BotResult = { doors: new Set(), routes: new Map(), shards: new Set(), stands: [], states: 0 };
+  const res: BotResult = { doors: new Set(), routes: new Map(), shards: new Set(), touched: new Set(), stands: [], states: 0 };
   const moves = opts.noDash ? MOVES.filter((m) => !m.dash) : MOVES;
   const maxStates = opts.maxStates ?? 60000;
 
@@ -188,13 +197,18 @@ export function exploreRoom(
           pausePressed: false,
           anyActionPressed: true,
         };
-        const ev = stepPlayerPhysics(p, input, room, reality, [], FIXED_DT, { crumbleMap });
+        for (const o of orbs) o.active = true;
+        const ev = stepPlayerPhysics(p, input, room, reality, [], FIXED_DT, { crumbleMap, dashOrbs: orbs });
         if (ev.died) {
           ended = true;
           break;
         }
         const cx = p.x + p.w / 2;
         const cy = p.y + p.h / 2;
+        const here = room.tiles[Math.floor(cy / TILE_SIZE)]?.[Math.floor(cx / TILE_SIZE)];
+        if (here === 'LAMP' || here === 'LEVER') {
+          res.touched.add(`${Math.floor(cx / TILE_SIZE)},${Math.floor(cy / TILE_SIZE)}`);
+        }
         for (const s of shardTiles) {
           if (s.tile === 'SHARD_SOLAR' && reality.value !== 'solar') continue;
           if (s.tile === 'SHARD_ECLIPSE' && reality.value !== 'eclipse') continue;

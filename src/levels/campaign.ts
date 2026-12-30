@@ -114,7 +114,7 @@ export const CAMPAIGN_LEVELS: LevelData[] = [
         '####################################################',
         '####################################################',
       ],
-      'Flip lethal spikes into sky-high bounce springs',
+      'Flip deadly thorns into flowers that launch you sky-high',
       26000
     ),
     audioRelicId: 'tidal-moon',
@@ -318,7 +318,7 @@ export const CAMPAIGN_LEVELS: LevelData[] = [
       '##########################################################',
       '##########################################################',
     ],
-    'Chain bounce springs, thermals & precision dashes',
+    'Chain launching flowers, thermals & precision dashes',
     38000
   ),
 
@@ -465,7 +465,7 @@ export const CAMPAIGN_LEVELS: LevelData[] = [
       '##############################################################################',
       '##############################################################################',
     ],
-    'Chain thermals, dash orbs & bounce springs across the Aurora Spire',
+    'Chain thermals, dash orbs & launching flowers across the Aurora Spire',
     56000
   ),
 

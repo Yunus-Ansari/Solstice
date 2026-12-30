@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '../engine/constants';
+import { drawBloom, drawThorns } from './bloomRenderer';
 import { getTileAt, isShardActive, isTileBouncePad, isTileSpike } from '../engine/physics';
 import type {
   CrumbleBlockState,
@@ -7,14 +8,16 @@ import type {
   Reality,
   RoomDoor,
   ShardCoord,
-  TileType,
 } from '../engine/types';
+import { drawCrumblingBlock } from './crumbleRenderer';
+import { drawRealmBlock, drawRisingAir } from './realmBlockRenderer';
 import { drawEnemyThumbnail } from './enemyRenderer';
+import { lookOf } from './biomes';
+import { drawGates } from './fixturesRenderer';
+import { drawGround, GROUND_TONES } from './groundRenderer';
 import type { RealityPalette } from './palettes';
-
-function sameSolidGroup(a: TileType, b: TileType): boolean {
-  return a === b;
-}
+import { drawPools, type Swimmer } from './waterRenderer';
+import { drawShard, type ShardKind } from './shardRenderer';
 
 function isWaterCell(level: LevelData, c: number, r: number): boolean {
   const t = getTileAt(level, c, r);
@@ -30,8 +33,16 @@ function isWaterCell(level: LevelData, c: number, r: number): boolean {
   return false;
 }
 
-/** How far up a crumbling bridge looks for a ceiling to hang from */
-const CHAIN_ROWS = 12;
+/** Stone on the small pictures of levels: just its color and a bright top */
+function drawThumbStone(ctx: CanvasRenderingContext2D, level: LevelData, c: number, r: number, reality: Reality): void {
+  const tone = GROUND_TONES[reality];
+  ctx.fillStyle = tone.body;
+  ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
+  if (getTileAt(level, c, r - 1) !== 'UNIVERSAL_SOLID') {
+    ctx.fillStyle = tone.lip;
+    ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE + 0.5, 4);
+  }
+}
 
 /** Soft light spilling in through a room's openings, so ways out are easy to spot. */
 function drawDoorLight(
@@ -78,8 +89,16 @@ export function drawTiles(
     relicCollected?: boolean;
     relicAccent?: string;
     activeCheckpointKey?: string | null;
+    /** Explore draws its lantern together with the bench beside it */
+    ownRestSpot?: boolean;
+    /** Seconds since each flower last threw somebody */
+    bloomAges?: Map<string, number>;
     crumbleMap?: Map<string, CrumbleBlockState>;
     dashOrbs?: DashOrbState[];
+    /** 0 on low graphics, 1 on high */
+    effects?: number;
+    /** Players, who ripple the water they touch */
+    swimmers?: Swimmer[];
     /** Visible area in world pixels; tiles outside it are skipped */
     view?: { x: number; y: number; w: number; h: number };
   }
@@ -112,11 +131,24 @@ export function drawTiles(
       if (tile === 'PHASE_LOCK_ZONE') {
         drawPhaseLockTile(ctx, level, c, r, pal, time, phaseLockDenyTimer, isThumb);
       } else if (tile === 'THERMAL_UPDRAFT') {
-        drawThermalUpdraft(ctx, c * TILE_SIZE, r * TILE_SIZE, reality, time, isThumb);
-      } else if (isWaterCell(level, c, r) && reality === 'solar') {
-        drawOasisWater(ctx, level, c, r, time, isThumb);
+        drawRisingAir(ctx, level, c, r, reality === 'solar', time, isThumb);
+      } else if (isThumb && isWaterCell(level, c, r) && reality === 'solar') {
+        drawOasisWater(ctx, level, c, r);
       }
     }
+  }
+
+  if (!isThumb) {
+    drawPools(
+      ctx,
+      level,
+      (c, r) => isWaterCell(level, c, r),
+      reality,
+      time,
+      options?.effects ?? 1,
+      view ?? { x: 0, y: 0, w: level.cols * TILE_SIZE, h: level.rows * TILE_SIZE },
+      options?.swimmers
+    );
   }
 
   // Pass 2: Inactive wireframe blocks (slightly behind active solids)
@@ -127,34 +159,41 @@ export function drawTiles(
         (tile === 'SOLAR_SOLID' && reality === 'eclipse') ||
         (tile === 'ECLIPSE_SOLID' && reality === 'solar')
       ) {
-        drawInactiveSolid(ctx, level, c, r, tile, time, isThumb);
+        drawRealmBlock(ctx, level, c, r, tile, false, time, isThumb);
       }
     }
   }
 
   // Pass 3: Active solid masonry blocks
-  for (let r = r0; r <= Math.min(level.rows - 1, r1 + CHAIN_ROWS); r++) {
+  if (!isThumb) {
+    drawGround(
+      ctx,
+      level,
+      reality,
+      lookOf(level),
+      view ?? { x: 0, y: 0, w: level.cols * TILE_SIZE, h: level.rows * TILE_SIZE }
+    );
+  }
+  if (!isThumb) drawGates(ctx, level, Boolean(crumbleMap?.has('__gates_open__')), reality, time);
+  for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
-      // Below the screen only crumbling bridges matter: their chains reach up into view
-      if (r > r1 && level.tiles[r][c] !== 'CRUMBLE_BLOCK') continue;
       const tile = level.tiles[r][c];
       if (tile === 'UNIVERSAL_SOLID') {
-        drawUniversalSolid(ctx, level, c, r, pal, reality, isThumb);
-      } else if (isWaterCell(level, c, r) && reality === 'eclipse') {
-        drawGlacialIce(ctx, level, c, r, isThumb);
+        if (isThumb) drawThumbStone(ctx, level, c, r, reality);
+      } else if (isThumb && isWaterCell(level, c, r) && reality === 'eclipse') {
+        drawGlacialIce(ctx, level, c, r);
       } else if (tile === 'CRUMBLE_BLOCK') {
-        const cb = crumbleMap?.get(`${c},${r}`);
-        if (!cb || cb.state !== 'broken') {
-          drawCrumbleBlock(ctx, level, c, r, cb?.state === 'shaking', time, isThumb);
-        }
+        drawCrumblingBlock(ctx, level, c, r, crumbleMap, reality, time);
       } else if (tile === 'BREAKABLE_WALL') {
         const cb = crumbleMap?.get(`${c},${r}`);
         if (!cb || cb.state !== 'broken') {
-          drawBreakableWall(ctx, c * TILE_SIZE, r * TILE_SIZE, reality, time, isThumb);
+          drawBreakableWall(ctx, level, c, r, reality, time, isThumb);
         }
       } else if (tile === 'LOCKED_GATE') {
-        const open = Boolean(crumbleMap?.has('__gates_open__'));
-        drawLockedGate(ctx, c * TILE_SIZE, r * TILE_SIZE, open, time, isThumb);
+        if (isThumb) {
+          ctx.fillStyle = '#C08E58';
+          for (let i = 0; i < 3; i++) ctx.fillRect(c * TILE_SIZE + 4 + i * 10, r * TILE_SIZE, 4, TILE_SIZE);
+        }
       } else if (tile === 'SWITCH_PLATE') {
         const active = Boolean(crumbleMap?.has('__gates_open__'));
         drawSwitchPlate(ctx, c * TILE_SIZE, r * TILE_SIZE, active, time, isThumb);
@@ -164,7 +203,7 @@ export function drawTiles(
         (tile === 'SOLAR_SOLID' && reality === 'solar') ||
         (tile === 'ECLIPSE_SOLID' && reality === 'eclipse')
       ) {
-        drawActiveRealitySolid(ctx, level, c, r, pal, reality, isThumb);
+        drawRealmBlock(ctx, level, c, r, tile, true, time, isThumb);
       }
     }
   }
@@ -206,7 +245,7 @@ export function drawTiles(
     }
   }
 
-  // Pass 4: Spikes, Bounce Pads, Spawn Altar, Exit Portal, Shards
+  // Pass 4: Thorns, Flowers, Spawn Altar, Exit Portal, Shards
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
@@ -215,15 +254,23 @@ export function drawTiles(
 
       if (tile === 'SOLAR_SPIKE' || tile === 'ECLIPSE_SPIKE') {
         if (isTileSpike(tile, reality)) {
-          drawSpike(ctx, tx, ty, pal, tile === 'SOLAR_SPIKE' ? 'solar' : 'eclipse', time, isThumb);
+          drawThorns(ctx, tx, ty, tile === 'SOLAR_SPIKE' ? 'solar' : 'eclipse', time, isThumb);
         } else if (isTileBouncePad(tile, reality)) {
-          drawBouncePad(ctx, tx, ty, pal, time, isThumb);
+          drawBloom(
+            ctx,
+            tx,
+            ty,
+            tile === 'SOLAR_SPIKE' ? 'night' : 'sun',
+            time,
+            isThumb,
+            options?.bloomAges?.get(`${c},${r}`)
+          );
         }
       } else if (tile === 'SPAWN' && !isThumb) {
         drawSpawnAltar(ctx, tx, ty, pal, time);
       } else if (tile === 'EXIT_PORTAL') {
         drawExitPortal(ctx, tx, ty, time, isThumb);
-      } else if (tile === 'CHECKPOINT') {
+      } else if (tile === 'CHECKPOINT' && !options?.ownRestSpot) {
         drawCheckpointLantern(
           ctx,
           tx,
@@ -255,300 +302,12 @@ export function drawTiles(
         tile === 'SHARD_UNIVERSAL'
       ) {
         if (!collectedKeys.has(`${c},${r}`)) {
-          drawShard(ctx, tx, ty, tile, isShardActive(tile, reality), time, c * 0.7 + r * 1.1, isThumb);
+          if (isThumb) drawTinyShard(ctx, tx + TILE_SIZE / 2, ty + TILE_SIZE / 2, tile);
+          else drawShard(ctx, tx + TILE_SIZE / 2, ty + TILE_SIZE / 2, tile, isShardActive(tile, reality), time, c * 0.7 + r * 1.1);
         }
       }
     }
   }
-}
-
-function drawUniversalSolid(
-  ctx: CanvasRenderingContext2D,
-  level: LevelData,
-  c: number,
-  r: number,
-  pal: RealityPalette,
-  reality: Reality,
-  isThumb: boolean
-): void {
-  const x = c * TILE_SIZE;
-  const y = r * TILE_SIZE;
-  const tile: TileType = 'UNIVERSAL_SOLID';
-
-  const topOpen = !sameSolidGroup(getTileAt(level, c, r - 1), tile);
-  const botOpen = !sameSolidGroup(getTileAt(level, c, r + 1), tile);
-  const leftOpen = !sameSolidGroup(getTileAt(level, c - 1, r), tile);
-  const rightOpen = !sameSolidGroup(getTileAt(level, c + 1, r), tile);
-
-  ctx.fillStyle = pal.universalFill;
-  ctx.fillRect(x, y, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
-
-  // Inner carved masonry bevel
-  if (!isThumb) {
-    ctx.fillStyle = pal.universalShade;
-    ctx.fillRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
-    ctx.fillStyle = pal.universalFill;
-    ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
-
-    // Subtle stone joint line
-    if ((c + r) % 2 === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.035)';
-      ctx.fillRect(x + 6, y + 6, TILE_SIZE - 12, 3);
-    }
-  }
-
-  // Exposed rim highlights with subtle gold/cyan dual trim
-  ctx.fillStyle = reality === 'solar' ? 'rgba(230, 194, 139, 0.42)' : 'rgba(130, 152, 200, 0.42)';
-  if (topOpen) ctx.fillRect(x, y, TILE_SIZE, 2.5);
-  ctx.fillStyle = pal.universalShade;
-  if (botOpen) ctx.fillRect(x, y + TILE_SIZE - 3, TILE_SIZE, 3);
-  if (leftOpen) ctx.fillRect(x, y, 2.5, TILE_SIZE);
-  if (rightOpen) ctx.fillRect(x + TILE_SIZE - 2.5, y, 2.5, TILE_SIZE);
-
-  // Tiny corner rivets on exposed outer corners
-  if (!isThumb) {
-    ctx.fillStyle = pal.universalHighlight;
-    if (topOpen && leftOpen) ctx.fillRect(x + 3, y + 3, 3, 3);
-    if (topOpen && rightOpen) ctx.fillRect(x + TILE_SIZE - 6, y + 3, 3, 3);
-    if (botOpen && leftOpen) ctx.fillRect(x + 3, y + TILE_SIZE - 6, 3, 3);
-    if (botOpen && rightOpen) ctx.fillRect(x + TILE_SIZE - 6, y + TILE_SIZE - 6, 3, 3);
-  }
-}
-
-function drawActiveRealitySolid(
-  ctx: CanvasRenderingContext2D,
-  level: LevelData,
-  c: number,
-  r: number,
-  pal: RealityPalette,
-  reality: Reality,
-  isThumb: boolean
-): void {
-  const x = c * TILE_SIZE;
-  const y = r * TILE_SIZE;
-  const tile = level.tiles[r][c];
-
-  const topOpen = !sameSolidGroup(getTileAt(level, c, r - 1), tile);
-  const botOpen = !sameSolidGroup(getTileAt(level, c, r + 1), tile);
-  const leftOpen = !sameSolidGroup(getTileAt(level, c - 1, r), tile);
-  const rightOpen = !sameSolidGroup(getTileAt(level, c + 1, r), tile);
-
-  ctx.fillStyle = pal.solidFill;
-  ctx.fillRect(x, y, TILE_SIZE + 0.5, TILE_SIZE + 0.5);
-
-  // Sunlit/electric recessed face
-  if (!isThumb) {
-    ctx.fillStyle = pal.solidShade;
-    ctx.globalAlpha = reality === 'solar' ? 0.16 : 0.45;
-    ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
-    ctx.globalAlpha = 1;
-
-    // Minimal geometric solar/eclipse glyph inside tile
-    ctx.strokeStyle = pal.solidGlyph;
-    ctx.lineWidth = 1.2;
-    if (reality === 'solar') {
-      ctx.beginPath();
-      ctx.moveTo(x + 11, y + 16);
-      ctx.lineTo(x + 16, y + 11);
-      ctx.lineTo(x + 21, y + 16);
-      ctx.lineTo(x + 16, y + 21);
-      ctx.closePath();
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(x + 16, y + 16, 4.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  // Exposed outer edges
-  if (topOpen) {
-    ctx.fillStyle = pal.solidHighlight;
-    ctx.fillRect(x, y, TILE_SIZE, reality === 'solar' ? 4 : 2.5);
-  }
-  if (botOpen) {
-    ctx.fillStyle = reality === 'solar' ? pal.solidShade : pal.solidOutline;
-    ctx.fillRect(x, y + TILE_SIZE - 3.5, TILE_SIZE, 3.5);
-  }
-  if (leftOpen) {
-    ctx.fillStyle = reality === 'solar' ? pal.solidHighlight : pal.solidOutline;
-    ctx.fillRect(x, y, 2.5, TILE_SIZE);
-  }
-  if (rightOpen) {
-    ctx.fillStyle = pal.solidOutline;
-    ctx.fillRect(x + TILE_SIZE - 2.5, y, 2.5, TILE_SIZE);
-  }
-}
-
-function drawInactiveSolid(
-  ctx: CanvasRenderingContext2D,
-  level: LevelData,
-  c: number,
-  r: number,
-  tile: TileType,
-  time: number,
-  isThumb: boolean
-): void {
-  const x = c * TILE_SIZE;
-  const y = r * TILE_SIZE;
-  const isSolarTile = tile === 'SOLAR_SOLID';
-  const strokeColor = isSolarTile
-    ? 'rgba(255, 209, 102, 0.52)'
-    : 'rgba(56, 242, 230, 0.48)';
-  const fillColor = isSolarTile
-    ? 'rgba(255, 209, 102, 0.065)'
-    : 'rgba(56, 242, 230, 0.055)';
-
-  ctx.fillStyle = fillColor;
-  ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-  // Faint diagonal ghost hatching for crisp readability
-  if (!isThumb) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, TILE_SIZE, TILE_SIZE);
-    ctx.clip();
-    ctx.strokeStyle = isSolarTile ? 'rgba(255, 209, 102, 0.12)' : 'rgba(56, 242, 230, 0.1)';
-    ctx.lineWidth = 1;
-    for (let i = -TILE_SIZE; i < TILE_SIZE * 2; i += 10) {
-      ctx.beginPath();
-      ctx.moveTo(x + i, y);
-      ctx.lineTo(x + i + TILE_SIZE, y + TILE_SIZE);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Only draw dashed wireframe outline along exposed outer edges
-  const topOpen = !sameSolidGroup(getTileAt(level, c, r - 1), tile);
-  const botOpen = !sameSolidGroup(getTileAt(level, c, r + 1), tile);
-  const leftOpen = !sameSolidGroup(getTileAt(level, c - 1, r), tile);
-  const rightOpen = !sameSolidGroup(getTileAt(level, c + 1, r), tile);
-
-  ctx.save();
-  ctx.strokeStyle = strokeColor;
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([4, 4]);
-  ctx.lineDashOffset = isThumb ? 0 : -time * 12;
-
-  ctx.beginPath();
-  if (topOpen) {
-    ctx.moveTo(x + 1, y + 1);
-    ctx.lineTo(x + TILE_SIZE - 1, y + 1);
-  }
-  if (botOpen) {
-    ctx.moveTo(x + 1, y + TILE_SIZE - 1);
-    ctx.lineTo(x + TILE_SIZE - 1, y + TILE_SIZE - 1);
-  }
-  if (leftOpen) {
-    ctx.moveTo(x + 1, y + 1);
-    ctx.lineTo(x + 1, y + TILE_SIZE - 1);
-  }
-  if (rightOpen) {
-    ctx.moveTo(x + TILE_SIZE - 1, y + 1);
-    ctx.lineTo(x + TILE_SIZE - 1, y + TILE_SIZE - 1);
-  }
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawSpike(
-  ctx: CanvasRenderingContext2D,
-  tx: number,
-  ty: number,
-  pal: RealityPalette,
-  spikeType: 'solar' | 'eclipse',
-  time: number,
-  isThumb: boolean
-): void {
-  const pulse = isThumb ? 1 : 0.85 + Math.sin(time * 6 + tx * 0.1) * 0.15;
-  ctx.save();
-  // Lightweight translucent glow halo instead of expensive shadowBlur
-  if (!isThumb) {
-    ctx.fillStyle = pal.spikeGlow;
-    ctx.globalAlpha = 0.25 * pulse;
-    ctx.beginPath();
-    ctx.ellipse(tx + TILE_SIZE / 2, ty + TILE_SIZE - 10, 15, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-
-  // Base metallic plate
-  ctx.fillStyle = spikeType === 'solar' ? '#7D3221' : '#571A38';
-  ctx.fillRect(tx + 2, ty + TILE_SIZE - 5, TILE_SIZE - 4, 5);
-
-  // Three razor crystalline thorns
-  const peaks = [
-    { x: tx + 7, h: 17 },
-    { x: tx + 16, h: 22 },
-    { x: tx + 25, h: 17 },
-  ];
-
-  for (const p of peaks) {
-    ctx.fillStyle = pal.spikeFill;
-    ctx.beginPath();
-    ctx.moveTo(p.x - 5.5, ty + TILE_SIZE - 3);
-    ctx.lineTo(p.x, ty + TILE_SIZE - p.h);
-    ctx.lineTo(p.x + 5.5, ty + TILE_SIZE - 3);
-    ctx.closePath();
-    ctx.fill();
-
-    // Hot glowing edge
-    ctx.fillStyle = pal.spikeCore;
-    ctx.beginPath();
-    ctx.moveTo(p.x - 1.5, ty + TILE_SIZE - 5);
-    ctx.lineTo(p.x, ty + TILE_SIZE - p.h + 2);
-    ctx.lineTo(p.x + 1.5, ty + TILE_SIZE - 5);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawBouncePad(
-  ctx: CanvasRenderingContext2D,
-  tx: number,
-  ty: number,
-  pal: RealityPalette,
-  time: number,
-  isThumb: boolean
-): void {
-  const lift = isThumb ? 0 : (Math.sin(time * 8 + tx * 0.08) * 0.5 + 0.5) * 4;
-  ctx.save();
-
-  // Base spring cushion with zero-blur soft halo
-  if (!isThumb) {
-    ctx.fillStyle = pal.padGlow;
-    ctx.globalAlpha = 0.34;
-    ctx.beginPath();
-    ctx.ellipse(tx + TILE_SIZE / 2, ty + TILE_SIZE - 7, 17, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-  ctx.fillStyle = pal.padBase;
-  ctx.beginPath();
-  ctx.roundRect(tx + 2, ty + TILE_SIZE - 10, TILE_SIZE - 4, 8, 3);
-  ctx.fill();
-
-  // Bright top energy strip
-  ctx.fillStyle = pal.padChevron;
-  ctx.fillRect(tx + 5, ty + TILE_SIZE - 9, TILE_SIZE - 10, 2.5);
-
-  // Animated upward chevrons signaling "BOUNCE UP!" unmistakably
-  ctx.strokeStyle = pal.padChevron;
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (let i = 0; i < 2; i++) {
-    const cy = ty + TILE_SIZE - 14 - i * 6 - lift;
-    ctx.globalAlpha = isThumb ? 0.85 : 0.9 - i * 0.35;
-    ctx.beginPath();
-    ctx.moveTo(tx + 9, cy + 4);
-    ctx.lineTo(tx + 16, cy - 1);
-    ctx.lineTo(tx + 23, cy + 4);
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 function drawPhaseLockTile(
@@ -615,75 +374,15 @@ function drawPhaseLockTile(
   }
 }
 
-function drawShard(
-  ctx: CanvasRenderingContext2D,
-  tx: number,
-  ty: number,
-  tile: 'SHARD_SOLAR' | 'SHARD_ECLIPSE' | 'SHARD_UNIVERSAL',
-  active: boolean,
-  time: number,
-  bobOffset: number,
-  isThumb: boolean
-): void {
-  const cx = tx + TILE_SIZE / 2;
-  const cy = ty + TILE_SIZE / 2 + (isThumb ? 0 : Math.sin(time * 3.6 + bobOffset) * 3.8);
-
-  const color =
-    tile === 'SHARD_SOLAR'
-      ? '#FFD166'
-      : tile === 'SHARD_ECLIPSE'
-      ? '#38F2E6'
-      : '#FFFFFF';
-
-  ctx.save();
-  ctx.translate(cx, cy);
-  if (!active) {
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.35;
-    ctx.setLineDash([3, 3]);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7, 0);
-    ctx.lineTo(0, 10);
-    ctx.lineTo(-7, 0);
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  if (!isThumb) {
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.24;
-    ctx.beginPath();
-    ctx.arc(0, 0, 15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-  const scaleX = isThumb ? 1 : 0.72 + Math.abs(Math.cos(time * 2.5 + bobOffset)) * 0.32;
-  ctx.scale(scaleX, 1);
-
-  ctx.fillStyle = color;
+/** Shards in the small level pictures; the game itself uses the ones in shardRenderer */
+function drawTinyShard(ctx: CanvasRenderingContext2D, cx: number, cy: number, tile: ShardKind): void {
+  ctx.fillStyle = tile === 'SHARD_SOLAR' ? '#FFD166' : tile === 'SHARD_ECLIPSE' ? '#38F2E6' : '#FFFFFF';
   ctx.beginPath();
-  ctx.moveTo(0, -11);
-  ctx.lineTo(8.5, 0);
-  ctx.lineTo(0, 11);
-  ctx.lineTo(-8.5, 0);
-  ctx.closePath();
+  ctx.moveTo(cx, cy - 11);
+  ctx.lineTo(cx + 8.5, cy);
+  ctx.lineTo(cx, cy + 11);
+  ctx.lineTo(cx - 8.5, cy);
   ctx.fill();
-
-  // Inner facet highlight
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.beginPath();
-  ctx.moveTo(0, -7);
-  ctx.lineTo(4, -1);
-  ctx.lineTo(0, 2);
-  ctx.lineTo(-4, -1);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
 }
 
 function drawSpawnAltar(
@@ -706,13 +405,12 @@ function drawSpawnAltar(
   ctx.restore();
 }
 
+/** Flat water for the small level pictures; the game itself uses drawPools */
 function drawOasisWater(
   ctx: CanvasRenderingContext2D,
   level: LevelData,
   c: number,
-  r: number,
-  time: number,
-  isThumb: boolean
+  r: number
 ): void {
   const x = c * TILE_SIZE;
   const y = r * TILE_SIZE;
@@ -722,8 +420,6 @@ function drawOasisWater(
     !isWaterCell(level, c, r - 1) &&
     tileAbove !== 'UNIVERSAL_SOLID' &&
     tileAbove !== 'CRUMBLE_BLOCK';
-  const leftEdge = !isWaterCell(level, c - 1, r);
-  const rightEdge = !isWaterCell(level, c + 1, r);
 
   // Find true vertical distance from the top water surface for smooth unified depth gradient
   let depth = 0;
@@ -748,81 +444,18 @@ function drawOasisWater(
   ctx.fillStyle = bodyGrad;
   ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-  if (!isThumb) {
-    // Soft slanting golden-aqua sun-ray caustic shafts through the oasis
-    const rayPulse = 0.08 + 0.05 * Math.sin(time * 1.8 + c * 0.9);
-    if ((c + r) % 2 === 0) {
-      ctx.fillStyle = `rgba(204, 251, 241, ${rayPulse})`;
-      ctx.beginPath();
-      ctx.moveTo(x + 4, y);
-      ctx.lineTo(x + 15, y);
-      ctx.lineTo(x + 26, y + TILE_SIZE);
-      ctx.lineTo(x + 12, y + TILE_SIZE);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Gentle rising shimmering bubbles inside deeper water
-    if (depth >= 1 && (c * 3 + r) % 2 === 0) {
-      const by = (time * 18 + c * 13 + r * 7) % (TILE_SIZE - 4);
-      const bx = x + 10 + ((c * 7) % 14) + Math.sin(time * 2.5 + c) * 2.5;
-      ctx.strokeStyle = 'rgba(224, 255, 250, 0.48)';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.arc(bx, y + TILE_SIZE - by, 1.8, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Soft basin wall contact shading ONLY on actual outer rock walls
-    ctx.fillStyle = 'rgba(6, 38, 48, 0.30)';
-    if (leftEdge) ctx.fillRect(x, y, 2, TILE_SIZE);
-    if (rightEdge) ctx.fillRect(x + TILE_SIZE - 2, y, 2, TILE_SIZE);
-  }
-
-  // Multi-layered animated surface crest & sparkling foam highlight
   if (isSurface) {
-    if (isThumb) {
-      ctx.fillStyle = 'rgba(224, 255, 252, 0.85)';
-      ctx.fillRect(x, y, TILE_SIZE, 3);
-      return;
-    }
-    const w0 = Math.sin(time * 2.8 + c * 0.95) * 2.2;
-    const w1 = Math.sin(time * 2.8 + (c + 0.5) * 0.95) * 2.2;
-    const w2 = Math.sin(time * 2.8 + (c + 1) * 0.95) * 2.2;
-    // Soft translucent under-wave
-    ctx.fillStyle = 'rgba(153, 246, 228, 0.42)';
-    ctx.beginPath();
-    ctx.moveTo(x, y + 4 + w0 * 0.8);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 4 + w1 * 0.8, x + TILE_SIZE, y + 4 + w2 * 0.8);
-    ctx.lineTo(x + TILE_SIZE, y + 9 + w2 * 0.6);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 9 + w1 * 0.6, x, y + 9 + w0 * 0.6);
-    ctx.closePath();
-    ctx.fill();
-    // Bright crisp surface crest
-    ctx.fillStyle = 'rgba(240, 255, 254, 0.92)';
-    ctx.beginPath();
-    ctx.moveTo(x, y + 1.5 + w0);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 1.5 + w1, x + TILE_SIZE, y + 1.5 + w2);
-    ctx.lineTo(x + TILE_SIZE, y + 4.2 + w2);
-    ctx.quadraticCurveTo(x + TILE_SIZE / 2, y + 4.2 + w1, x, y + 4.2 + w0);
-    ctx.closePath();
-    ctx.fill();
-    // Tiny sparkling sun glint along crest
-    if (Math.sin(time * 3.5 + c * 2.1) > 0.45) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.beginPath();
-      ctx.arc(x + TILE_SIZE * 0.5, y + 2.8 + w1, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(224, 255, 252, 0.85)';
+    ctx.fillRect(x, y, TILE_SIZE, 3);
   }
 }
 
+/** Flat ice for the small level pictures */
 function drawGlacialIce(
   ctx: CanvasRenderingContext2D,
   level: LevelData,
   c: number,
-  r: number,
-  isThumb: boolean
+  r: number
 ): void {
   const x = c * TILE_SIZE;
   const y = r * TILE_SIZE;
@@ -847,19 +480,6 @@ function drawGlacialIce(
   ctx.fillStyle = grad;
   ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-  if (!isThumb) {
-    // Subtle organic hairline frost glint (never tiled boxy diagonals)
-    if ((c * 5 + r * 7) % 4 === 0) {
-      ctx.strokeStyle = 'rgba(236, 254, 255, 0.28)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(x + 6, y + 12);
-      ctx.lineTo(x + 15, y + 7);
-      ctx.lineTo(x + 22, y + 14);
-      ctx.stroke();
-    }
-  }
-
   // Crisp glossy snow/frost crust ONLY on exposed air edges
   if (topOpen) {
     ctx.fillStyle = '#F0FDFF';
@@ -872,42 +492,6 @@ function drawGlacialIce(
   ctx.fillStyle = 'rgba(8, 51, 68, 0.36)';
   if (rightOpen) ctx.fillRect(x + TILE_SIZE - 2, y, 2, TILE_SIZE);
   if (botOpen) ctx.fillRect(x, y + TILE_SIZE - 2, TILE_SIZE, 2);
-}
-
-function drawThermalUpdraft(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  reality: Reality,
-  time: number,
-  isThumb: boolean
-): void {
-  if (reality === 'eclipse') {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(130, 247, 240, 0.14)';
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath();
-    ctx.moveTo(x + TILE_SIZE / 2, y);
-    ctx.lineTo(x + TILE_SIZE / 2, y + TILE_SIZE);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
-  ctx.fillStyle = 'rgba(255, 209, 102, 0.11)';
-  ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-
-  if (!isThumb) {
-    const scroll = (time * 88) % TILE_SIZE;
-    ctx.strokeStyle = 'rgba(255, 232, 163, 0.52)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    const y1 = y + TILE_SIZE - scroll;
-    ctx.moveTo(x + 9, y1 + 4);
-    ctx.lineTo(x + 16, y1 - 2);
-    ctx.lineTo(x + 23, y1 + 4);
-    ctx.stroke();
-  }
 }
 
 function drawCheckpointLantern(
@@ -949,181 +533,73 @@ function drawCheckpointLantern(
   ctx.restore();
 }
 
-function drawCrumbleBlock(
+/** Rock that a dash can break: loose stones with light behind them */
+function drawBreakableWall(
   ctx: CanvasRenderingContext2D,
   level: LevelData,
   c: number,
   r: number,
-  shaking: boolean,
-  time: number,
-  isThumb: boolean
-): void {
-  const x = c * TILE_SIZE;
-  const y = r * TILE_SIZE;
-  const ox = shaking && !isThumb ? Math.sin(time * 75) * 2.2 : 0;
-  const oy = shaking && !isThumb ? Math.cos(time * 65) * 1.4 : 0;
-
-  const isBridgeOrSolid = (t: TileType) =>
-    t === 'CRUMBLE_BLOCK' ||
-    t === 'UNIVERSAL_SOLID' ||
-    t === 'SOLAR_SOLID' ||
-    t === 'ECLIPSE_SOLID';
-
-  const leftConnected = c > 0 && isBridgeOrSolid(level.tiles[r][c - 1]);
-  const rightConnected = c < level.cols - 1 && isBridgeOrSolid(level.tiles[r][c + 1]);
-  const isEdgeOrSolo = !leftConnected || !rightConnected;
-
-  // Draw hanging iron chains connecting edge/solo bridge spans up to the ceiling (never hangs in thin air!)
-  if (!isThumb && isEdgeOrSolo) {
-    let anchorRow = -1;
-    for (let rr = r - 1; rr >= 0 && r - rr <= CHAIN_ROWS; rr--) {
-      if (isBridgeOrSolid(level.tiles[rr][c])) {
-        anchorRow = rr;
-        break;
-      }
-    }
-    const chainTop = anchorRow >= 0 ? (anchorRow + 1) * TILE_SIZE : Math.max(0, y - TILE_SIZE * 10);
-    const chainX = !leftConnected && rightConnected ? x + 6 : !rightConnected && leftConnected ? x + TILE_SIZE - 6 : x + TILE_SIZE / 2;
-
-    ctx.save();
-    ctx.strokeStyle = shaking ? '#F4A261' : 'rgba(190, 185, 205, 0.52)';
-    ctx.lineWidth = 2;
-    // Vertical chain links
-    for (let cy = chainTop; cy < y + 4; cy += 7) {
-      ctx.beginPath();
-      ctx.ellipse(chainX + ox * 0.35, cy + 3, 2.2, 3.6, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    // Iron anchor shackle bolted onto the bridge deck
-    ctx.fillStyle = '#3A3647';
-    ctx.fillRect(chainX - 3.5 + ox * 0.5, y - 2 + oy, 7, 5);
-    ctx.restore();
-  }
-
-  ctx.save();
-  ctx.translate(x + ox, y + oy);
-
-  // Underside horizontal iron tie-rod connecting neighboring bridge tiles
-  if (leftConnected || rightConnected) {
-    ctx.fillStyle = '#2B2430';
-    const rx = leftConnected ? 0 : 4;
-    const rw = (rightConnected ? TILE_SIZE : TILE_SIZE - 4) - rx;
-    ctx.fillRect(rx, TILE_SIZE - 7, rw, 4);
-    if (!isThumb) {
-      ctx.strokeStyle = 'rgba(255, 214, 165, 0.18)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(rx, TILE_SIZE - 7);
-      ctx.lineTo(rx + rw, TILE_SIZE - 7);
-      ctx.stroke();
-    }
-  }
-
-  // Carved amber-terracotta fragile bridge stone deck
-  ctx.fillStyle = shaking ? '#C96A53' : '#7A5448';
-  const bx = leftConnected ? 0 : 1;
-  const bw = TILE_SIZE - bx - (rightConnected ? 0 : 1);
-  ctx.fillRect(bx, 1, bw, TILE_SIZE - 6);
-  ctx.fillStyle = shaking ? '#F4A261' : '#B58874';
-  ctx.fillRect(bx + 1, 2, bw - 2, 5);
-
-  // Distinct jagged fault-line cracks
-  if (!isThumb) {
-    ctx.strokeStyle = shaking ? '#2D0F0C' : '#3E251F';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(8, 2);
-    ctx.lineTo(13, 11);
-    ctx.lineTo(10, 19);
-    ctx.lineTo(15, 25);
-    ctx.moveTo(13, 11);
-    ctx.lineTo(24, 16);
-    ctx.lineTo(28, 22);
-    ctx.stroke();
-  }
-
-  // Rivets on connected edges
-  if (!isThumb) {
-    ctx.fillStyle = shaking ? '#FFD166' : 'rgba(255, 232, 198, 0.45)';
-    if (leftConnected) {
-      ctx.beginPath();
-      ctx.arc(3, TILE_SIZE - 5, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (rightConnected) {
-      ctx.beginPath();
-      ctx.arc(TILE_SIZE - 3, TILE_SIZE - 5, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  ctx.strokeStyle = shaking ? '#FFD166' : 'rgba(255, 224, 194, 0.32)';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(bx + 0.5, 1.5, bw - 1, TILE_SIZE - 7);
-  ctx.restore();
-}
-
-function drawBreakableWall(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
   reality: Reality,
   time: number,
   isThumb: boolean
 ): void {
-  const crackGlow = reality === 'solar' ? '#FFD166' : '#38F2E6';
-  const pulse = isThumb ? 0.72 : 0.55 + 0.35 * Math.sin(time * 3.8 + y * 0.06);
-
+  const tone = lookOf(level).tones[reality];
+  const glow = reality === 'solar' ? '255,178,84' : '88,236,228';
+  const rnd = (k: number) => {
+    const v = Math.sin(c * 127.1 + r * 311.7 + k * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
   ctx.save();
-  ctx.translate(x, y);
-
-  // Heavy chiseled dark monolith
-  const grad = ctx.createLinearGradient(0, 0, TILE_SIZE, TILE_SIZE);
-  grad.addColorStop(0, '#362D42');
-  grad.addColorStop(1, '#1C1726');
-  ctx.fillStyle = grad;
-  ctx.fillRect(1, 1, TILE_SIZE - 2, TILE_SIZE - 2);
-
-  // Recessed stone bevel
-  ctx.strokeStyle = 'rgba(255,243,214,0.22)';
-  ctx.lineWidth = 1.4;
-  ctx.strokeRect(2, 2, TILE_SIZE - 4, TILE_SIZE - 4);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  ctx.fillRect(5, 5, TILE_SIZE - 10, TILE_SIZE - 10);
-
-  // Glowing inner core fissure (unmistakable "dash to shatter!" signifier)
-  if (!isThumb) {
-    const cg = ctx.createRadialGradient(16, 16, 1, 16, 16, 14);
-    cg.addColorStop(0, reality === 'solar' ? 'rgba(255,209,102,0.32)' : 'rgba(56,242,230,0.32)');
-    cg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = cg;
-    ctx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+  ctx.translate(c * TILE_SIZE, r * TILE_SIZE);
+  ctx.fillStyle = tone.body;
+  ctx.fillRect(-0.3, 0, TILE_SIZE + 0.6, TILE_SIZE);
+  // Where the cracks meet, and where they leave the block: the same height on both neighbours
+  const side = (k: number, a: number, b: number) => {
+    const v = Math.sin(a * 91.3 + b * 47.9 + k) * 9631.7;
+    return 9 + (v - Math.floor(v)) * 14;
+  };
+  const x = 11 + rnd(1) * 10;
+  const y = 11 + rnd(2) * 10;
+  const L = side(1, c, r);
+  const R = side(1, c + 1, r);
+  const U = side(2, c, r);
+  const D = side(2, c, r + 1);
+  const stones: Array<[number[], number]> = [
+    [[0, 0, U, 0, x, y, 0, L], 0.95],
+    [[U, 0, TILE_SIZE, 0, TILE_SIZE, R, x, y], 0.7],
+    [[TILE_SIZE, R, TILE_SIZE, TILE_SIZE, D, TILE_SIZE, x, y], 0.32],
+    [[D, TILE_SIZE, 0, TILE_SIZE, 0, L, x, y], 0.5],
+  ];
+  for (const [p, light] of stones) {
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1]);
+    for (let k = 2; k < p.length; k += 2) ctx.lineTo(p[k], p[k + 1]);
+    ctx.closePath();
+    ctx.fillStyle = tone.edge;
+    ctx.globalAlpha = light;
+    ctx.fill();
   }
-
-  ctx.strokeStyle = crackGlow;
-  ctx.globalAlpha = pulse;
-  ctx.lineWidth = 2;
+  if (getTileAt(level, c, r - 1) !== 'UNIVERSAL_SOLID' && getTileAt(level, c, r - 1) !== 'BREAKABLE_WALL') {
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = tone.lip;
+    ctx.fillRect(0, 0, TILE_SIZE, 2.4);
+  }
+  const heat = isThumb ? 0.8 : 0.62 + 0.24 * Math.sin(time * 2.4 + c * 0.9 + r);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(5, 4);
-  ctx.lineTo(13, 13);
-  ctx.lineTo(19, 19);
-  ctx.lineTo(27, 28);
-  ctx.moveTo(26, 5);
-  ctx.lineTo(18, 14);
-  ctx.lineTo(13, 18);
-  ctx.lineTo(6, 27);
+  for (const [ex, ey] of [[U, 0], [TILE_SIZE, R], [D, TILE_SIZE], [0, L]]) {
+    ctx.moveTo(x, y);
+    ctx.lineTo((x + ex) / 2 + (rnd(ex + 3) - 0.5) * 5, (y + ey) / 2 + (rnd(ey + 5) - 0.5) * 5);
+    ctx.lineTo(ex, ey);
+  }
+  ctx.globalAlpha = heat * 0.3;
+  ctx.strokeStyle = `rgb(${glow})`;
+  ctx.lineWidth = 6;
   ctx.stroke();
-
-  // Bright diamond fracture node at center
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#FFF7DF';
-  ctx.beginPath();
-  ctx.moveTo(16, 12.5);
-  ctx.lineTo(19.5, 16);
-  ctx.lineTo(16, 19.5);
-  ctx.lineTo(12.5, 16);
-  ctx.closePath();
-  ctx.fill();
+  ctx.globalAlpha = heat;
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -1184,70 +660,6 @@ function drawSwitchPlate(
     ctx.closePath();
     ctx.fill();
   }
-  ctx.restore();
-}
-
-function drawLockedGate(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  open: boolean,
-  time: number,
-  isThumb: boolean
-): void {
-  ctx.save();
-  ctx.translate(x, y);
-  if (open) {
-    // Sleek open emerald archway posts
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.25)';
-    ctx.fillRect(2, 0, 3, TILE_SIZE);
-    ctx.fillRect(TILE_SIZE - 5, 0, 3, TILE_SIZE);
-    ctx.restore();
-    return;
-  }
-
-  // Translucent amber energy field
-  const shimmer = isThumb ? 0.22 : 0.16 + 0.1 * Math.sin(time * 4.5 + y * 0.08);
-  ctx.fillStyle = `rgba(255, 209, 102, ${shimmer})`;
-  ctx.fillRect(5, 0, TILE_SIZE - 10, TILE_SIZE);
-
-  // Heavy iron outer posts
-  ctx.fillStyle = '#252036';
-  ctx.fillRect(2, 0, 5, TILE_SIZE);
-  ctx.fillRect(TILE_SIZE - 7, 0, 5, TILE_SIZE);
-  ctx.strokeStyle = 'rgba(255, 209, 102, 0.6)';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(2.5, 0.5, 4, TILE_SIZE - 1);
-  ctx.strokeRect(TILE_SIZE - 6.5, 0.5, 4, TILE_SIZE - 1);
-
-  // Glowing horizontal seal bars
-  ctx.strokeStyle = '#FFD166';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(7, 8);
-  ctx.lineTo(TILE_SIZE - 7, 8);
-  ctx.moveTo(7, 16);
-  ctx.lineTo(TILE_SIZE - 7, 16);
-  ctx.moveTo(7, 24);
-  ctx.lineTo(TILE_SIZE - 7, 24);
-  ctx.stroke();
-
-  // Matching lock diamond emblem (pairs visually with the Switch Plate!)
-  ctx.fillStyle = '#141122';
-  ctx.strokeStyle = '#FFD166';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(16, 10);
-  ctx.lineTo(22, 16);
-  ctx.lineTo(16, 22);
-  ctx.lineTo(10, 16);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#FFD166';
-  ctx.beginPath();
-  ctx.arc(16, 16, 2, 0, Math.PI * 2);
-  ctx.fill();
   ctx.restore();
 }
 

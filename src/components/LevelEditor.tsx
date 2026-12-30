@@ -35,7 +35,7 @@ import {
   validateLevel,
 } from '../levels/levelSchema';
 import { getPalette } from '../render/palettes';
-import { drawParallaxBackdrop } from '../render/parallax';
+import { drawBackdropStill } from '../render/biomeBackdrop';
 import { drawTiles } from '../render/tileRenderer';
 import { drawEnemyThumbnail } from '../render/enemyRenderer';
 
@@ -203,7 +203,7 @@ export function LevelEditor({
     if (!ctx) return;
 
     const pal = getPalette(previewReality);
-    drawParallaxBackdrop(ctx, pal, previewReality, 0, INTERNAL_WIDTH / 2, INTERNAL_HEIGHT / 2);
+    drawBackdropStill(ctx, 'ruins', previewReality);
 
     ctx.save();
     ctx.translate(0, GRID_Y_OFFSET);

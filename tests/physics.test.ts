@@ -48,7 +48,8 @@ describe('SOLSTICE physics baseline', () => {
   it('matches documented analytical jump apex, bounce apex, and horizontal reach', () => {
     expect(DERIVED_JUMP_APEX_TILES).toBeGreaterThan(3.0);
     expect(DERIVED_JUMP_APEX_TILES).toBeLessThan(3.2);
-    expect(DERIVED_BOUNCE_APEX_TILES).toBeGreaterThan(5.5);
+    expect(DERIVED_BOUNCE_APEX_TILES).toBeGreaterThan(6.8);
+    expect(DERIVED_BOUNCE_APEX_TILES).toBeLessThan(7.1);
     expect(DERIVED_FLAT_REACH_TILES).toBeGreaterThan(5.0);
   });
 
@@ -240,7 +241,7 @@ describe('SOLSTICE physics baseline', () => {
     expect(attemptPhaseShift(freePlayer, level, 'solar').status).toBe('blocked_cooldown');
   });
 
-  it('turns opposite-reality spikes into 1.35x bounce pads', () => {
+  it('turns opposite-reality spikes into flowers that throw you 1.5x', () => {
     const rows = Array.from({ length: 17 }, (_, r) => {
       if (r === 0 || r === 16) return '#'.repeat(30);
       if (r === 14) return '#....^' + '.'.repeat(23) + '#';
@@ -256,6 +257,33 @@ describe('SOLSTICE physics baseline', () => {
     expect(ev.bounced).toBe(true);
     expect(player.vy).toBeCloseTo(BOUNCE_VEL + 1700 * 0, -2); // just launched upward
     expect(player.vy).toBeLessThan(-700);
+  });
+
+  it('keeps the full height of a flower throw when the jump button is let go on the way up', () => {
+    const rows = Array.from({ length: 17 }, (_, r) => {
+      if (r === 0 || r === 16 || r === 15) return '#'.repeat(30);
+      if (r === 14) return '#....^' + '.'.repeat(23) + '#';
+      return '#' + '.'.repeat(28) + '#';
+    });
+    const level = parseAsciiLevel('throw', 'Throw', 'eclipse', rows);
+    const rise = (letGo: boolean): number => {
+      const player = createPlayerAt(5, 13);
+      player.y = 14 * TILE_SIZE - player.h + 16;
+      player.vy = 180;
+      const start = player.y;
+      const realityRef: { value: Reality } = { value: 'eclipse' };
+      stepPlayerPhysics(player, emptyInput(), level, realityRef, [], FIXED_DT);
+      let top = start;
+      for (let i = 0; i < 90; i++) {
+        const input = { ...emptyInput(), jumpReleased: letGo && i === 15 };
+        stepPlayerPhysics(player, input, level, realityRef, [], FIXED_DT);
+        top = Math.min(top, player.y);
+        if (player.vy > 0) break;
+      }
+      return (start - top) / TILE_SIZE;
+    };
+    expect(rise(false)).toBeGreaterThan(6.5);
+    expect(rise(true)).toBeCloseTo(rise(false), 5);
   });
 
   it('supports 8-way air dash and Dash Refill Orb recharge', () => {

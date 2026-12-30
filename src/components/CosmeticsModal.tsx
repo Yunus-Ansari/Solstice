@@ -40,7 +40,7 @@ export function CosmeticsModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Traveler Styles and Companion Pets"
+      aria-label="Pilgrim Styles and Companion Pets"
     >
       <div
         className="solstice-modal-card solstice-scroll max-h-[86dvh] w-full max-w-2xl overflow-y-auto p-6 text-[#FFF3D6] sm:p-7"
@@ -110,7 +110,7 @@ export function CosmeticsModal({
         <div className="mt-5">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-mono-tech font-bold uppercase tracking-wider text-[#FFD166]">
             <Palette className="h-3.5 w-3.5" />
-            Traveler Styles
+            Pilgrim Styles
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {TRAVELER_STYLES.map((style) => {

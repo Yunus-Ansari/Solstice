@@ -4,6 +4,7 @@ import { GameSimulation } from '../src/engine/simulation';
 import type { InputState } from '../src/engine/types';
 import {
   createWorldProgress,
+  findBench,
   HURT_INVULN,
   MAX_HEARTS,
   sanitizeWorldProgress,
@@ -98,9 +99,40 @@ describe('Explore: doors', () => {
   });
 });
 
+describe('Explore: climbing out of a floor opening', () => {
+  const climb = (from: string, col: number, input: Partial<InputState>, before = 0) => {
+    const { sim } = explore({ ...createWorldProgress(WORLD), room: from, door: '1' });
+    run(sim, 0.3);
+    if (before) run(sim, 0.1, { moveX: before });
+    putAt(sim, col, 1);
+    sim.player.vy = -300;
+    run(sim, 0.6, input);
+    expect(sim.level.id).not.toBe(from);
+    run(sim, 0.5);
+    expect(sim.player.grounded).toBe(true);
+    const hole = sim.level.room!.doors.find((d) => d.side === 'bottom')!;
+    const at = Math.floor((sim.player.x + sim.player.w / 2) / TILE_SIZE);
+    return at < hole.c0 ? 'left' : at > hole.c1 ? 'right' : 'in the hole';
+  };
+
+  it.each(['old-well', 'lantern-rest'])('lands on the side you jump towards, from %s', (from) => {
+    expect(climb(from, 24, { moveX: -1 })).toBe('left');
+    expect(climb(from, 24, { moveX: 1 })).toBe('right');
+  });
+
+  it('uses the way you last faced when no direction is held', () => {
+    expect(climb('old-well', 24, {}, -1)).toBe('left');
+    expect(climb('old-well', 24, {}, 1)).toBe('right');
+  });
+});
+
 describe('Explore: full tour', () => {
   it('walks through every door in both directions in the running game', () => {
-    const { sim, hearts } = explore({ ...createWorldProgress(WORLD), broken: ['36,26', '37,26', '38,26'].map((k) => `lantern-rest:${k}`) });
+    // The route planner walks as if every cracked wall were already broken, so they have to be
+    const broken = Object.values(WORLD.rooms).flatMap((room) =>
+      room.tiles.flatMap((row, r) => row.flatMap((t, c) => (t === 'BREAKABLE_WALL' ? [`${room.id}:${c},${r}`] : [])))
+    );
+    const { sim, hearts } = explore({ ...createWorldProgress(WORLD), broken });
     const tour: Array<[string, string]> = [
       ['1', 'dawnbreak-causeway'],
       ['2', 'lantern-rest'],
@@ -196,7 +228,7 @@ describe('Explore: hearts', () => {
 
   it('returns to the last rest point with full hearts after the last one', () => {
     const saved = createWorldProgress(WORLD);
-    saved.rest = { room: 'lantern-rest', col: 12, row: 25 };
+    saved.rest = { room: 'lantern-rest', col: 9, row: 25 };
     saved.room = 'split-caravan';
     saved.door = '1';
     saved.hearts = 1;
@@ -210,17 +242,67 @@ describe('Explore: hearts', () => {
     expect(sim.player.dead).toBe(false);
   });
 
-  it('refills hearts at a rest point and remembers it', () => {
+  it('remembers a lantern when touched, without refilling hearts', () => {
     const { sim, saves, hearts } = explore({
       ...createWorldProgress(WORLD),
       room: 'lantern-rest',
       door: '1',
       hearts: 1,
     });
-    putAt(sim, 12, 25);
+    putAt(sim, 9, 25);
     run(sim, 0.2);
-    expect(hearts()).toBe(MAX_HEARTS);
-    expect(saves.at(-1)!.rest).toEqual({ room: 'lantern-rest', col: 12, row: 25 });
+    expect(hearts()).toBe(1);
+    expect(saves.at(-1)!.rest).toEqual({ room: 'lantern-rest', col: 9, row: 25 });
+  });
+
+  it('puts an open bench beside every lantern', () => {
+    for (const room of Object.values(WORLD.rooms)) {
+      const hasLantern = room.tiles.some((r) => r.includes('CHECKPOINT'));
+      expect(findBench(room) !== null).toBe(hasLantern);
+    }
+  });
+
+  for (const roomId of ['lantern-rest', 'twin-minarets']) {
+    it(`sits on the bench in ${roomId} to refill hearts, then stands without jumping`, () => {
+      const { sim, saves, hearts } = explore({ ...createWorldProgress(WORLD), room: roomId, door: '1', hearts: 1 });
+      const bench = sim.world!.bench!;
+      putAt(sim, 0, bench.row);
+      sim.player.x = bench.x - 24;
+      run(sim, 0.1);
+      expect(sim.sitPrompt).toBe(1);
+      // The up arrow is also jump: next to a bench it must sit instead
+      run(sim, DT, { moveY: -1, jumpPressed: true, jumpHeld: true });
+      run(sim, 2, { moveY: -1, jumpHeld: true });
+      expect(sim.world!.sit).not.toBeNull();
+      expect(sim.player.grounded).toBe(true);
+      expect(Math.abs(sim.player.x + sim.player.w / 2 - bench.x)).toBeLessThan(1);
+      expect(hearts()).toBe(MAX_HEARTS);
+      expect(saves.at(-1)!.hearts).toBe(MAX_HEARTS);
+      expect(saves.at(-1)!.rest).toEqual({ room: roomId, col: bench.col, row: bench.row });
+      (sim as unknown as { loseHeart(cause: string): void }).loseHeart('enemy');
+      expect(hearts()).toBe(MAX_HEARTS);
+      run(sim, DT, { jumpPressed: true, jumpHeld: true });
+      run(sim, 0.1);
+      expect(sim.world!.sit).toBeNull();
+      expect(sim.player.grounded).toBe(true);
+      run(sim, 0.3, { moveX: 1 });
+      expect(sim.player.x + sim.player.w / 2).toBeGreaterThan(bench.x + 20);
+    });
+  }
+
+  it('still jumps beside a bench with Space, and with up while running', () => {
+    const { sim } = explore({ ...createWorldProgress(WORLD), room: 'lantern-rest', door: '1' });
+    const bench = sim.world!.bench!;
+    for (const input of [{}, { moveY: -1, moveX: 1 }]) {
+      putAt(sim, 0, bench.row);
+      sim.player.x = bench.x - 10;
+      run(sim, 0.1);
+      run(sim, DT, { ...input, jumpPressed: true, jumpHeld: true });
+      run(sim, 0.1, { ...input, jumpHeld: true });
+      expect(sim.world!.sit).toBeNull();
+      expect(sim.player.grounded).toBe(false);
+      run(sim, 1.5);
+    }
   });
 
   it('leaves Trials on one hit', () => {
@@ -278,7 +360,7 @@ describe('Explore: saves from an older room layout', () => {
       rest: { room: 'lantern-rest', col: 9, row: 19 },
     })!;
     expect(kept.room).toBe('old-well');
-    expect(kept.rest).toEqual({ room: 'lantern-rest', col: 12, row: 25 });
+    expect(kept.rest).toEqual({ room: 'lantern-rest', col: 9, row: 25 });
   });
 });
 
@@ -297,5 +379,135 @@ describe('breakable walls', () => {
       run(sim, 0.5);
       expect(sim.crumbleMap.get('37,26')?.state).toBe('solid');
     }
+  });
+});
+
+describe('Explore: levers, lamps and jars', () => {
+  const at = (room: string, more: Partial<WorldProgress> = {}) =>
+    explore({ ...createWorldProgress(WORLD), room, door: '1', ...more });
+  const spot = (room: string, tile: string) => {
+    const { tiles } = WORLD.rooms[room];
+    const row = tiles.findIndex((r) => r.includes(tile as never));
+    return { col: tiles[row].indexOf(tile as never), row };
+  };
+
+  it('pulls the lever with up, without jumping, and the gate stays open for good', () => {
+    const { sim, saves } = at('old-well');
+    const lever = spot('old-well', 'LEVER');
+    putAt(sim, lever.col, lever.row);
+    run(sim, 0.7);
+    expect(sim.leverPrompt).toBe(1);
+    // On a keyboard up is also the jump key
+    run(sim, DT, { moveY: -1, jumpHeld: true, jumpPressed: true });
+    run(sim, 0.4, { moveY: -1, jumpHeld: true });
+    expect(sim.world!.progress.opened).toEqual(['old-well']);
+    expect(sim.leverPrompt).toBe(0);
+    expect(sim.player.grounded).toBe(true);
+    // In the Sun the warm air over the grate holds you up; in the Moon you drop through
+    putAt(sim, 23, 57);
+    run(sim, 1);
+    expect(sim.level.id).toBe('old-well');
+    putAt(sim, 26, 58);
+    run(sim, 0.4);
+    run(sim, DT, { shiftPressed: true });
+    putAt(sim, 23, 57);
+    run(sim, 1);
+    expect(sim.level.id).toBe('hollow-gate');
+    const saved = sanitizeWorldProgress(WORLD, JSON.parse(JSON.stringify(saves.at(-1))));
+    expect(saved!.opened).toEqual(['old-well']);
+  });
+
+  it('opens a gate in another room from far away', () => {
+    const { sim } = at('split-caravan');
+    const lever = spot('split-caravan', 'LEVER');
+    putAt(sim, lever.col, lever.row);
+    run(sim, 0.7);
+    run(sim, 0.1, { moveY: -1 });
+    expect(sim.world!.progress.opened).toEqual(['first-light']);
+    expect(sim.world!.notice?.text).toContain('Far away');
+    const west = at('first-light', { opened: ['first-light'] }).sim;
+    putAt(west, 6, 20);
+    run(west, 1, { moveX: -1 });
+    expect(west.level.id).toBe('mirror-canyon');
+  });
+
+  it('holds the pilgrim back while the gate is shut, and lets them out if they come from behind', () => {
+    const shut = at('first-light').sim;
+    putAt(shut, 6, 20);
+    run(shut, 1, { moveX: -1 });
+    expect(shut.level.id).toBe('first-light');
+    const behind = at('mirror-canyon').sim;
+    putAt(behind, 117, 31);
+    run(behind, 0.7, { moveX: 1 });
+    expect(behind.level.id).toBe('first-light');
+    expect(behind.world!.progress.opened).toEqual(['first-light']);
+  });
+
+  it('opens the inner hall once every lamp burns', () => {
+    const { sim } = at('starfall-vault');
+    const { tiles } = WORLD.rooms['starfall-vault'];
+    const lamps = tiles.flatMap((row, r) => row.flatMap((t, c) => (t === 'LAMP' ? [[c, r]] : [])));
+    lamps.forEach(([c, r], i) => {
+      expect(sim.world!.progress.opened).toEqual([]);
+      putAt(sim, c, r);
+      run(sim, 0.1);
+      expect(sim.world!.progress.lamps).toHaveLength(i + 1);
+    });
+    expect(sim.world!.progress.opened).toEqual(['starfall-vault']);
+    // Lit lamps are remembered
+    const again = at('starfall-vault', { lamps: sim.world!.progress.lamps, opened: ['starfall-vault'] }).sim;
+    putAt(again, 69, 33);
+    run(again, 1, { moveX: 1 });
+    expect(again.player.x).toBeGreaterThan(73 * TILE_SIZE);
+  });
+
+  it('breaks a jar with a dash but not by walking past', () => {
+    const { sim } = at('starfall-vault');
+    putAt(sim, 34, 33);
+    run(sim, 0.7);
+    run(sim, 0.7, { moveX: 1 });
+    expect(sim.crumbleMap.has('36,33')).toBe(false);
+    putAt(sim, 34, 33);
+    run(sim, 0.3);
+    run(sim, DT, { dashPressed: true, moveX: 1 });
+    run(sim, 0.3, { moveX: 1 });
+    expect(sim.crumbleMap.has('36,33')).toBe(true);
+  });
+
+  it('reads saves made before there were gates and lamps', () => {
+    const { opened: _o, lamps: _l, ...old } = createWorldProgress(WORLD);
+    const saved = sanitizeWorldProgress(WORLD, old);
+    expect(saved!.opened).toEqual([]);
+    expect(saved!.lamps).toEqual([]);
+    expect(sanitizeWorldProgress(WORLD, { ...old, opened: ['nowhere', 7], lamps: ['old-well:0,0'] })).toMatchObject({ opened: [], lamps: [] });
+  });
+});
+
+describe('Swimming', () => {
+  const swim = (input: Partial<InputState>) => {
+    const { sim } = explore({ ...createWorldProgress(WORLD), room: 'hollow-gate', door: '1' });
+    putAt(sim, 105, 34);
+    run(sim, 0.35, input);
+    return sim.player;
+  };
+  it('dives with down, rises with up, and sinks slowly when left alone', () => {
+    const start = 35 * TILE_SIZE - 28;
+    const down = swim({ moveY: 1 });
+    const up = swim({ moveY: -1 });
+    const still = swim({});
+    expect(still.inWater).toBe(true);
+    expect(up.y).toBeLessThan(start - 20);
+    expect(still.y).toBeGreaterThanOrEqual(start - 4);
+    expect(down.y).toBeGreaterThan(still.y + 20);
+  });
+  it('stays at the surface while up is held, and leaves the water only with a jump', () => {
+    const { sim } = explore({ ...createWorldProgress(WORLD), room: 'hollow-gate', door: '1' });
+    putAt(sim, 105, 34);
+    run(sim, 2, { moveY: -1 });
+    expect(sim.player.inWater).toBe(true);
+    expect(sim.player.y).toBeGreaterThan(31 * TILE_SIZE);
+    run(sim, DT, { jumpPressed: true, jumpHeld: true });
+    run(sim, 0.2, { jumpHeld: true });
+    expect(sim.player.y).toBeLessThan(31 * TILE_SIZE);
   });
 });

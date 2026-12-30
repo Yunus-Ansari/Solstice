@@ -14,6 +14,7 @@ import { TwoPlayerSetupModal } from './components/TwoPlayerSetupModal';
 import { LevelComplete } from './components/LevelComplete';
 import { LevelEditor } from './components/LevelEditor';
 import { LevelSelect } from './components/LevelSelect';
+import { MapScreen } from './components/MapScreen';
 import { MobileControls } from './components/MobileControls';
 import { PauseOverlay } from './components/PauseOverlay';
 import { RotatePrompt } from './components/RotatePrompt';
@@ -97,6 +98,8 @@ export default function App() {
   const [unlockedTracks, setUnlockedTracks] = useState<string[]>(() => loadUnlockedTracks());
   const [activeTrackId, setActiveTrackId] = useState<string>(() => loadActiveTrackId());
   const [activeStyleId, setActiveStyleId] = useState<string>(() => loadActiveStyleId());
+  /** What the game was doing when the map was opened; null while it is closed */
+  const [mapFrom, setMapFrom] = useState<'playing' | 'paused' | null>(null);
   const [activePetId, setActivePetId] = useState<CompanionPet['id']>(() => loadActivePetId());
   const [touchPref, setTouchPref] = useState<'auto' | 'on' | 'off'>(() =>
     loadTouchControlsPreference()
@@ -488,6 +491,7 @@ export default function App() {
           inputRef.current?.rumble(0.18, 0.06, 40);
         },
         onPhaseDodge: () => audio.playPhaseDodge(),
+        onHeart: (hearts) => audio.playShard(hearts),
         onCheckpoint: () => {
           audio.playCheckpoint();
           inputRef.current?.rumble(0.22, 0.14, 75);
@@ -829,6 +833,30 @@ export default function App() {
     simRef.current?.pause();
   }, []);
 
+  // The map exists only in Explore. The game waits while it is open
+  const handleOpenMap = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim?.world || (sim.mode !== 'playing' && sim.mode !== 'paused')) return;
+    inputRef.current?.clearTouchInput();
+    setMapFrom(sim.mode);
+    sim.pause();
+  }, []);
+
+  const handleCloseMap = useCallback(() => {
+    setMapFrom(null);
+    if (mapFrom === 'playing') handleResume();
+  }, [mapFrom, handleResume]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Tab' || e.repeat || simRef.current?.mode !== 'playing' || !simRef.current.world) return;
+      e.preventDefault();
+      handleOpenMap();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleOpenMap]);
+
   const handleNextLevel = useCallback(() => {
     const sim = simRef.current;
     if (!sim) return;
@@ -868,6 +896,7 @@ export default function App() {
     showDownload ||
     availableUpdate !== null ||
     twoPlayerSetupMode !== null ||
+    mapFrom !== null ||
     showControllerSettings;
 
   const isInActiveGameplay =
@@ -893,6 +922,8 @@ export default function App() {
         setShowStyles(false);
       } else if (showSoundscapes) {
         setShowSoundscapes(false);
+      } else if (mapFrom) {
+        handleCloseMap();
       } else if (mode === 'paused') {
         handleResume();
       } else if (mode === 'select' || mode === 'editor') {
@@ -1001,11 +1032,12 @@ export default function App() {
               onToggleMute={toggleMute}
               onToggleFullscreen={handleToggleFullscreen}
               onOpenSoundscapes={() => setShowSoundscapes(true)}
+              onOpenMap={snap.world ? handleOpenMap : undefined}
               onReturnToEditor={snap.fromEditor ? handleReturnToEditor : undefined}
             />
           )}
 
-          {snap && mode === 'paused' && !isPortraitMobile && (
+          {snap && mode === 'paused' && !mapFrom && !isPortraitMobile && (
             <PauseOverlay
               levelName={snap.levelName}
               muted={muted}
@@ -1028,6 +1060,7 @@ export default function App() {
                     }
                   : undefined
               }
+              onOpenMap={snap.world ? handleOpenMap : undefined}
               onStartOver={snap.world ? handleStartWorldOver : undefined}
               onLevelSelect={handleOpenLevels}
               onReturnToEditor={handleReturnToEditor}
@@ -1071,6 +1104,14 @@ export default function App() {
             >
               Resume
             </button>
+            {snap.world && (
+              <button
+                onClick={handleOpenMap}
+                className="col-span-2 rounded-xl border border-[#FFD166]/45 bg-[#FFD166]/10 py-2.5 text-xs font-semibold text-[#FFE8A3]"
+              >
+                Map
+              </button>
+            )}
             <button
               onClick={handleRestart}
               className="rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
@@ -1203,6 +1244,8 @@ export default function App() {
             onOpenAccount={() => setShowAccount(true)}
             onToggleFullscreen={handleToggleFullscreen}
             onToggleMute={toggleMute}
+            styleId={activeStyleId}
+            petId={activePetId}
           />
         </div>
       )}
@@ -1263,6 +1306,7 @@ export default function App() {
                     onToggleMute: toggleMute,
                     onRestart: handleRestart,
                     onPause: handlePause,
+                    onOpenMap: snap.world ? handleOpenMap : undefined,
                   }
                 : undefined
             }
@@ -1270,6 +1314,8 @@ export default function App() {
             onInput={(partial) => inputRef.current?.setTouchInput(partial)}
           />
         )}
+
+      {mapFrom && simRef.current && <MapScreen sim={simRef.current} onClose={handleCloseMap} />}
 
       {showControllerSettings && (
         <ControllerSettingsModal

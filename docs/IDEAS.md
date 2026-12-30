@@ -9,7 +9,18 @@ An idea here is not a decision. When one is agreed, it moves to "Decided" and ge
 
 ### Better-looking art without losing speed (raised 30 Dec 2026)
 
-The water, hanging lanterns, characters and enemies don't look good enough yet.
+The lanterns, water, ice, hearts, player, stone, enemies and the new areas are done (see Decided), and so are the
+Sun and Moon blocks and the background of the Dawn Ruins. The people you meet, the Trials' background, the
+shards and the title screen are still in the old style.
+
+**In the game now, but still waiting for a yes.** Each can be swapped or changed:
+
+- The five enemies, asleep on the side where they are harmless: `characters/enemies.png`
+- The stone, style C "carved" in the ruins and style A "rock" in the canyon and caves: `characters/stone.png`
+- The crumbling platform, style B "cracked stone": `characters/crumbling-platform.png`
+- The thorns and the flowers that launch you, in place of the spikes and springs: `world/thorns-and-flowers.png`
+- The six Dawn Ruins rooms with a ruined city behind them, the shaft of the Old Well, and the new Sun and
+  Moon blocks: `world/dawn-ruins-rooms.png`
 
 - **Draw once, then stamp.** Draw each detailed piece one time onto a hidden canvas, then copy
   that finished picture every frame. Copying is much cheaper than redrawing, so the art can have
@@ -24,8 +35,9 @@ The water, hanging lanterns, characters and enemies don't look good enough yet.
 
 Questions to settle:
 
-1. Which pieces first: water, lanterns, enemies or the main character?
-2. Keep the current flat, dark look with more detail, or change the style?
+1. Are the enemies, the stone, the crumbling platform, and the thorns and flowers right?
+2. Are the Dawn Ruins rooms, and the Sun and Moon blocks, right?
+3. What comes next: the people you meet, or the background of the Trials?
 
 ### Bosses that look good and run fast (raised 31 Dec 2026)
 
@@ -75,25 +87,14 @@ Questions to settle:
 2. Who is the traveler, and why does the lantern matter?
 3. What feeling should the ending leave: hopeful, sad, or the player's choice?
 
-### A chair to rest on at the lanterns (raised 30 Dec 2026)
-
-Right now a rest lantern works just by touching it: hearts refill and it becomes the place you
-return to. It does not feel like resting.
-
-- **Idea:** put a chair or bench beside each lantern. Press a button, the traveler sits down, the
-  hearts refill and the game saves your spot.
-- **Button (preferred):** press up to sit, like the benches in Hollow Knight. Phones have no up
-  button, so a small "Sit" button appears there only when you are next to the chair.
-- **Watch out:** on the keyboard, up arrow and W also jump. Next to a chair they would have to sit
-  instead, with Space still jumping.
-
-Questions to settle:
-
-1. Should touching the lantern still work, or only sitting?
-
 ### A map, given by a mapmaker who hums (raised 30 Dec 2026)
 
-Explore has no map yet, small or full-size. The game already remembers which rooms you have visited.
+**Built so far (31 Dec 2026):** the map screen. Tab, or the map button on a phone, opens it. It shows
+every room you have walked through, rest points, closed gates, ways not explored yet, and where you are.
+It is free from the start for now.
+
+**The wish:** more like Hollow Knight. The mapmaker gives you the paper, you get or buy a quill, and
+then the map fills in as you explore. Suggestion: first paper free, quill bought with shards.
 
 - **Idea:** like in Hollow Knight, a character gives you the map. You have to find them first, then
   the map fills in as you explore.
@@ -110,22 +111,68 @@ Questions to settle:
 3. One mapmaker for the whole world, or one hiding in each biome with that biome's map?
 4. A full map you open, a small one in the corner, or both? Phones need a button for it.
 
+### A different dash and attack for Sun and Moon (raised 30 Dec 2026)
+
+Shifting changes the world, but the traveler stays the same. Each side should feel like its own
+character. **Look at this together with the attack button. Not agreed, and not to be built yet.**
+
+- **No new buttons for it:** the same Dash and Attack buttons do something different on each side, so
+  phones stay simple.
+- **First suggestion:** in the Sun, holding Jump glides. In the Moon, Dash passes through thin walls.
+- **Attack:** each side gets its own strike, easy to tell apart at a glance.
+- **Rooms can use it:** glide over a gap, shift in midair, then dash through a wall.
+- **Fits the story:** if the traveler is half of a split person, the Moon side borrows the other
+  half's strength, and the Mirror Twin fights with the same moves.
+- **When:** before the other biomes are built, because their rooms have to be designed around it.
+
+Questions to settle:
+
+1. What does each side's attack look like?
+2. Does the player have both sides from the start, or find the second one later?
+
+### What the player's character is called (raised 30 Dec 2026)
+
+For now it is **the pilgrim**. Two other names were liked and are kept to talk about later:
+
+1. **The Seeker**
+2. **The Keeper of the Light.** Very close to the Lantern Keeper, who is already in the game, so one of the
+   two would need another name.
+
+### Rework the pets (raised 31 Dec 2026)
+
+The four pets (firefly, jelly, moonlet, prism) are still in the old style and only float beside the
+pilgrim. The user wants them reworked. **To talk about before anything is built.**
+
+- **New look:** the same care as the pilgrim and the new creatures, and small enough not to hide the
+  pilgrim on a phone.
+- **Alive when you stop:** when the pilgrim has stood still for about ten seconds, it plays with its
+  pet for a moment. Short and rare, and it stops as soon as you move.
+- **Two directions so far:** a wisp of light that lives in the lantern and comes out, or a small
+  creature that quietly follows along the ground.
+- **A place in the story:** a reason why it follows the pilgrim.
+
+Questions to settle:
+
+1. A wisp from the lantern, a small creature, or both?
+2. Keep the four pets and redraw them, or start again?
+3. Is a pet found in the world, or picked in the menu as now?
+
 ### More characters, with a story to follow (raised 30 Dec 2026)
 
 Explore only has the Lantern Keeper and the Echo Spirit. Hollow Knight feels alive because many
 characters live in it, each with their own small story.
 
+- **Looks:** pictures of possible people are in `CHARACTERS.md`. All four Knights are kept.
 - **Possible characters:** the humming mapmaker, a lost wanderer you keep meeting in new places, and
   a merchant who trades for shards. The Trials already have a Relic Scholar and stone Monoliths
   that could appear in the world too.
 - **Keep it short:** a line or two each time you meet, with new lines as you get further.
-- **Needs a bigger world first:** the rooms are larger now, but most areas are not built yet. Finding someone only feels special when there
-  is room to be lost in.
+- **Room for them:** the world has twelve rooms now, so there are places to find someone.
 
 Questions to settle:
 
 1. What is the main story they all hint at? See "The story" above.
-2. How do you talk to them: walk close, as now, or press up like the chair?
+2. How do you talk to them: walk close, as now, or press up like the bench?
 
 ### What to do with the 20 original levels
 
@@ -142,3 +189,60 @@ They stay as Trials for now. Decide later whether to keep, rework or fold them i
   vertical mode. It aims the dash in eight directions and looks up and down. Built 30 Dec 2026.
 - Readable character speech, sized by the real screen. In vertical mode the words go in the space
   between the hearts and the buttons. Built 30 Dec 2026.
+- A wrought-iron lantern and velvet bench at every rest point. Pressing up at the bench sits, which
+  saves the spot and brings hearts back one at a time. Touching the lantern also saves the spot. Low
+  graphics drops the wide glow. The phone joystick points up, so there is no separate
+  Sit button. Built 30 Dec 2026.
+- New look for the player: number 9 in `CHARACTERS.md`, a hooded pilgrim in an open cloak. Looks behind
+  and thinks when standing still, and the head follows the camera up and down. The clasp at the neck
+  and the eyes show when a dash is ready, in place of the green gem. Built 30 Dec 2026; the choice is
+  "for now".
+- New water and ice: whole pools without seams, plants, sunlight, and ripples where you touch the
+  water. In the Moon the same pool is frozen, with the same plants inside. Built 30 Dec 2026.
+- Swimming happens inside the water: the near side of the pool and its surface cover the player, and the
+  cloak floats. The ice has soft snow at the ends, and the lantern shines into it. Built 30 Dec 2026.
+- New dash: three blocks instead of two and a half, a fast start that eases off, and a longer wait before
+  the next one so rooms don't get easier. It leaves copies of the pilgrim that break into embers. A solid
+  ribbon of light was tried first and looked like a rocket. Built 30 Dec 2026.
+- The four hearts are lanterns like the one the player carries, with a sun or a moon inside. A lost one goes
+  dark and cracks, and the last one flickers. The other ideas are in
+  `characters/hearts-lanterns-candles.png`. Built 30 Dec 2026, chosen because it reads best on a phone.
+- Closer camera on computers in Explore, the same as a phone held sideways. The player was too small in the
+  big rooms. Phones, Trials and two players keep their view. Built 30 Dec 2026.
+- Hanging lanterns are bigger, on long chains, with light on the ground below. The player walks through them
+  and sets them swinging. Built 30 Dec 2026.
+- Climbing out of a floor opening lands you on the side you jump towards. Built 30 Dec 2026.
+- The player is called "the pilgrim". Whether the pilgrim is a man or a woman is unknown, on purpose. Nobody in
+  the game says he or she, and nobody makes a point of it. Decided 30 Dec 2026.
+- The pilgrim keeps the round hood that is in the game: same shape, same size, round opening. A flowing hood
+  looked like a headscarf, and four new cloaks (`characters/cloaks.png`) did not fit. The user picked number 1
+  in `characters/hood-improved.png`, "same hood, lined inside", and did not want the hood joined to the cloak.
+  It may be looked at again later. Built 31 Dec 2026.
+- The world is twice as big: twelve rooms and 42 shards in four areas. New are Mirror Canyon, Mirage Thermals
+  and Starfall Vault (red canyon), Dust Cellar and The Hollow Gate (dark caves), and Skyway Relay (above the
+  clouds). They join the Dawn Ruins from the west, from below and from above, so you can walk in circles.
+  Pictures: `world/new-rooms.png`. Two more rest points. Built 30 Dec 2026; the user approved the look on
+  31 Dec 2026 ("every one of these looks majestic").
+- Gates inside rooms open for good. The lever in Split Caravan opens the west gate of First Light, the lever in
+  the Old Well opens the grate in its floor, and four lamps open the inner hall of Starfall Vault. Coming in
+  from behind opens a gate too. Stone doors with a broken sun lead to places not built yet. Built 30 Dec 2026.
+- Things that answer to you: lamps you light by walking past, jars that break when you dash or land on them,
+  grass that bends, birds that fly away (moths of light in the Moon), and caves that are dark except around
+  your lantern and the lamps. Low graphics leaves out the grass and birds. Built 30 Dec 2026.
+- Real swimming: strokes and kicks, the body tips the way it swims, down dives, up rises to the surface, and a
+  jump leaps out. The lake in The Hollow Gate has a way under the wall. Built 30 Dec 2026.
+- Rock that a dash can break looks like cracked stone with light behind it. Built 30 Dec 2026.
+- Thorns and flowers in place of spikes and springs: one plant that hurts on one side and launches you on the
+  other. Burning thorns in the Sun are a night flower in the Moon; ice thorns in the Moon are a golden flower
+  in the Sun. The flower is pressed flat, then throws you up in petals and light, seven blocks instead of five
+  and a half. Letting go of jump no longer cuts the throw short. A column of wind was the first idea for the
+  Sun, but it was too close to the warm-air lifts that are already there. Built 31 Dec 2026; the look is
+  waiting for a yes.
+- The six older rooms brought up to the standard of the new ones: a ruined city with domes, towers and a
+  water bridge, a different part of it behind each room, and a great statue with a lantern behind Lantern
+  Rest. The Old Well is a stone shaft with candles, with no sky. Sun blocks are pale stone inlaid with gold and
+  Moon blocks are glass with light inside; on the other side a faint outline stays. The warm-air lift is soft
+  threads of light. Nothing about how the rooms play has changed. Built 31 Dec 2026; the look is waiting for a yes.
+- **31 Dec 2026:** the redrawn rooms and the hood lined inside (not joined to the cloak) are approved.
+- **31 Dec 2026:** new in the game: redrawn people, shards, a title screen with the pilgrim at the bench,
+  and a different place behind each chapter of the Trials. Can still change once seen.

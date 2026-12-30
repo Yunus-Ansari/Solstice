@@ -72,6 +72,7 @@ export class ParticleSystem {
         p.rotation += p.vRot * dt;
         if (p.kind === 'puff' || p.kind === 'dust') {
           p.vx *= Math.pow(0.08, dt);
+          if (p.kind === 'dust') p.size += 9 * dt;
         }
       }
     }
@@ -117,12 +118,12 @@ export class ParticleSystem {
         y: y - 1,
         vx: side * (45 + Math.random() * 95),
         vy: -18 - Math.random() * 55,
-        size: 2.5 + Math.random() * 3,
+        size: 1.6 + Math.random() * 2.2,
         life: 0,
-        maxLife: 0.2 + Math.random() * 0.18,
+        maxLife: 0.26 + Math.random() * 0.24,
         color,
-        alpha: 0.72,
-        gravity: 160,
+        alpha: 0.34,
+        gravity: 60,
         kind: 'dust',
         rotation: 0,
         vRot: 0,
@@ -148,15 +149,70 @@ export class ParticleSystem {
     });
   }
 
+  /** Clay pieces, and the small lights that were sleeping inside */
+  public emitJarBreak(x: number, y: number, vx: number, reality: Reality): void {
+    for (let i = 0; i < 9; i++) {
+      this.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y - Math.random() * 12,
+        vx: vx * 0.35 + (Math.random() - 0.5) * 190,
+        vy: -60 - Math.random() * 150,
+        size: 2 + Math.random() * 3.2,
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.35,
+        color: i % 3 === 0 ? '#C98B62' : reality === 'solar' ? '#6E4034' : '#3B4A86',
+        alpha: 1,
+        gravity: 620,
+        kind: 'shatter',
+        rotation: Math.random() * 6,
+        vRot: (Math.random() - 0.5) * 16,
+      });
+    }
+    for (let i = 0; i < 7; i++) {
+      this.push({
+        x: x + (Math.random() - 0.5) * 12,
+        y: y - 6,
+        vx: (Math.random() - 0.5) * 50,
+        vy: -30 - Math.random() * 50,
+        size: 1.4 + Math.random() * 1.4,
+        life: 0,
+        maxLife: 0.9 + Math.random() * 0.7,
+        color: reality === 'solar' ? '#FFE3A0' : '#9FF7F0',
+        alpha: 0.95,
+        gravity: -26,
+        kind: 'dust',
+        rotation: 0,
+        vRot: 0,
+      });
+    }
+  }
+
   public emitWallSpark(x: number, y: number, wallDir: -1 | 1, reality: Reality): void {
     const color = this.accentColor(reality);
-    for (let i = 0; i < 2; i++) {
+    // Dust where the feet rub the stone
+    this.push({
+      x,
+      y: y + 11,
+      vx: -wallDir * (12 + Math.random() * 26),
+      vy: -30 - Math.random() * 30,
+      size: 1.8 + Math.random() * 2.2,
+      life: 0,
+      maxLife: 0.3 + Math.random() * 0.16,
+      color: this.secondaryColor(reality),
+      alpha: 0.5,
+      gravity: 10,
+      kind: 'dust',
+      rotation: 0,
+      vRot: 0,
+    });
+    // Sparks where the hand holds on
+    {
       this.push({
         x,
-        y: y + (Math.random() - 0.5) * 14,
-        vx: -wallDir * (25 + Math.random() * 55),
+        y: y - 12 + (Math.random() - 0.5) * 4,
+        vx: -wallDir * (20 + Math.random() * 45),
         vy: -35 - Math.random() * 60,
-        size: 1.8 + Math.random() * 2,
+        size: 1.2 + Math.random() * 1.4,
         life: 0,
         maxLife: 0.18 + Math.random() * 0.12,
         color,
@@ -165,6 +221,48 @@ export class ParticleSystem {
         kind: 'spark',
         rotation: Math.random() * Math.PI,
         vRot: 6,
+      });
+    }
+  }
+
+  /** A flower throwing somebody: petals torn loose, and spores that hang in the air behind them */
+  public emitBloomBurst(x: number, y: number, reality: Reality): void {
+    const petals = reality === 'solar' ? ['#FFF4CF', '#F2B04A'] : ['#E9E4FF', '#8E82F0'];
+    const spore = reality === 'solar' ? '#A8FFF4' : '#FFE08A';
+    for (let i = 0; i < 12; i++) {
+      const angle = -Math.PI * (0.08 + Math.random() * 0.84);
+      const speed = 90 + Math.random() * 150;
+      this.push({
+        x: x + (Math.random() - 0.5) * 22,
+        y: y - 4,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 3 + Math.random() * 2.6,
+        life: 0,
+        maxLife: 0.5 + Math.random() * 0.45,
+        color: petals[i % 2],
+        alpha: 0.95,
+        gravity: 260,
+        kind: 'shard',
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 9,
+      });
+    }
+    for (let i = 0; i < 18; i++) {
+      this.push({
+        x: x + (Math.random() - 0.5) * 26,
+        y: y - Math.random() * 10,
+        vx: (Math.random() - 0.5) * 70,
+        vy: -60 - Math.random() * 330,
+        size: 1.4 + Math.random() * 1.8,
+        life: 0,
+        maxLife: 0.6 + Math.random() * 0.7,
+        color: i % 4 === 0 ? '#FFFFFF' : spore,
+        alpha: 0.9,
+        gravity: 120,
+        kind: 'puff',
+        rotation: 0,
+        vRot: 0,
       });
     }
   }
@@ -317,6 +415,41 @@ export class ParticleSystem {
         rotation: angle,
         vRot: 8,
       });
+    }
+  }
+
+  /** Sparks thrown back by a dash, with dust when it starts from the ground */
+  public emitDash(
+    x: number,
+    y: number,
+    dirX: number,
+    dirY: number,
+    feetY: number | null,
+    reality: Reality
+  ): void {
+    const back = Math.atan2(-dirY, -dirX);
+    for (let i = 0; i < 9; i++) {
+      const angle = back + (Math.random() - 0.5) * 1.1;
+      const speed = 70 + Math.random() * 150;
+      this.push({
+        x: x + (Math.random() - 0.5) * 8,
+        y: y + (Math.random() - 0.5) * 16,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 1.6 + Math.random() * 2,
+        life: 0,
+        maxLife: 0.24 + Math.random() * 0.2,
+        color: reality === 'solar' ? '#FFD166' : '#38F2E6',
+        alpha: 0.9,
+        gravity: 40,
+        kind: 'spark',
+        rotation: angle,
+        vRot: 6,
+      });
+    }
+    if (feetY !== null && dirX !== 0) {
+      const dir = Math.sign(dirX);
+      for (let i = 0; i < 6; i++) this.emitFootstep(x - dir * i * 2, feetY, dir * (1 + i * 0.4), reality);
     }
   }
 

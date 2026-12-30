@@ -1,145 +1,7 @@
 import type { StoryNpcDef } from '../data/storyNpcs';
 import { findSpeaker, paginateSpeech, placeNpcs, speechPageAt } from '../engine/speech';
 import type { LevelData, Reality } from '../engine/types';
-
-function drawNpcBody(
-  ctx: CanvasRenderingContext2D,
-  npc: StoryNpcDef,
-  x: number,
-  y: number,
-  reality: Reality,
-  time: number,
-  nearRatio: number
-): void {
-  const bob = Math.sin(time * 2.2 + x * 0.05) * 2.2;
-  const accent = reality === 'solar' ? '#FFD166' : '#38F2E6';
-
-  ctx.save();
-  ctx.translate(x, y);
-
-  if (npc.kind === 'monolith') {
-    // Tall carved stone monolith with glowing runes
-    const pulse = 0.55 + 0.45 * Math.sin(time * 2.6);
-    ctx.fillStyle = '#252136';
-    ctx.strokeStyle = 'rgba(255,243,214,0.22)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-11, 0);
-    ctx.lineTo(-9, -40);
-    ctx.lineTo(0, -49);
-    ctx.lineTo(9, -40);
-    ctx.lineTo(11, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Inner rune line
-    ctx.strokeStyle = accent;
-    ctx.globalAlpha = 0.35 + pulse * 0.45 + nearRatio * 0.2;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(0, -34);
-    ctx.moveTo(-4, -26);
-    ctx.lineTo(0, -30);
-    ctx.lineTo(4, -26);
-    ctx.stroke();
-
-    // Soft halo diamond
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.moveTo(0, -41 + bob * 0.3);
-    ctx.lineTo(3.5, -37.5 + bob * 0.3);
-    ctx.lineTo(0, -34 + bob * 0.3);
-    ctx.lineTo(-3.5, -37.5 + bob * 0.3);
-    ctx.closePath();
-    ctx.fill();
-  } else if (npc.kind === 'spirit') {
-    // Floating friendly Echo Spirit with tiny mask & sparkles
-    const sy = -18 + bob * 1.4;
-    const glow = ctx.createRadialGradient(0, sy, 2, 0, sy, 20);
-    glow.addColorStop(0, reality === 'solar' ? 'rgba(255,229,153,0.45)' : 'rgba(56,242,230,0.45)');
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, sy, 20, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Spirit cloak tail
-    ctx.fillStyle = reality === 'solar' ? '#FFF3D6' : '#C7F9F5';
-    ctx.beginPath();
-    ctx.arc(0, sy, 7.5, Math.PI, 0);
-    ctx.lineTo(6, sy + 11);
-    ctx.lineTo(0, sy + 8);
-    ctx.lineTo(-6, sy + 11);
-    ctx.closePath();
-    ctx.fill();
-
-    // Tiny eyes
-    ctx.fillStyle = '#14172B';
-    ctx.fillRect(-3.2, sy - 1, 2, 2.5);
-    ctx.fillRect(1.2, sy - 1, 2, 2.5);
-  } else {
-    // Hooded Lantern Keeper / Violet Relic Scholar
-    const isScholar = npc.kind === 'scholar';
-    const cloak = isScholar ? '#4C3670' : '#3E2D45';
-    const trim = isScholar ? '#C4B5FD' : '#FFD166';
-
-    // Shadow on ground
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 9, 2.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cloak body
-    ctx.fillStyle = cloak;
-    ctx.beginPath();
-    ctx.moveTo(-9, 0);
-    ctx.lineTo(-6, -24 + bob * 0.4);
-    ctx.lineTo(0, -30 + bob * 0.4);
-    ctx.lineTo(6, -24 + bob * 0.4);
-    ctx.lineTo(9, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    // Trim stripe
-    ctx.strokeStyle = trim;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(0, -20 + bob * 0.4);
-    ctx.lineTo(0, -3);
-    ctx.stroke();
-
-    // Hooded head
-    ctx.fillStyle = '#1B1A2E';
-    ctx.beginPath();
-    ctx.arc(0, -26 + bob * 0.4, 5.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Warm eyes
-    ctx.fillStyle = trim;
-    ctx.fillRect(-2.4, -27 + bob * 0.4, 1.5, 1.5);
-    ctx.fillRect(1.1, -27 + bob * 0.4, 1.5, 1.5);
-
-    // Held lantern / floating prism
-    const lx = 10;
-    const ly = -16 + Math.sin(time * 3.1) * 1.6;
-    const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, 14);
-    lg.addColorStop(0, isScholar ? 'rgba(196,181,253,0.5)' : 'rgba(255,209,102,0.55)');
-    lg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath();
-    ctx.arc(lx, ly, 14, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = isScholar ? '#DDD6FE' : '#FFE8A3';
-    ctx.beginPath();
-    ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.restore();
-}
+import { drawPerson } from './peopleRenderer';
 
 /** The part of the world on screen, and how large one world pixel really appears there */
 export interface SpeechView {
@@ -206,7 +68,7 @@ function drawSpeechWhisper(
 
   const margin = 8 * px;
   const left = Math.max(view.left + margin, Math.min(view.right - margin - boxW, x - boxW / 2));
-  const top = Math.max(view.top + (view.hudPx + 6) * px, y - 56 - boxH);
+  const top = Math.max(view.top + (view.hudPx + 6) * px, y - 78 - (npc.bubbleLift ?? 0) - boxH);
 
   // Never hide the traveler or an enemy: go see-through while one is behind the words
   const covers = keepClear.some(
@@ -273,13 +135,15 @@ export function drawLevelNpcs(
   keepClear: Box[]
 ): void {
   const placed = placeNpcs(level, playerX, playerY);
-  for (const p of placed) drawNpcBody(ctx, p.npc, p.x, p.y, reality, time, p.near);
+  for (const p of placed) {
+    drawPerson(ctx, p.npc, p.x, p.y, playerX < p.x ? -1 : 1, reality, time, Math.min(1, p.near * 1.6));
+  }
 
   // Speech goes on top of every character so nothing overlaps the text
   const speaker = view && findSpeaker(placed);
   if (view && speaker) {
     drawSpeechWhisper(
-      ctx, speaker.npc, speaker.x, speaker.y, Math.min(1, speaker.near * 1.7), time, view, keepClear
+      ctx, speaker.npc, speaker.x, speaker.y, Math.min(1, speaker.near * 5), time, view, keepClear
     );
   }
 }

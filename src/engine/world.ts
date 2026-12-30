@@ -9,6 +9,10 @@ export const HURT_INVULN = 1.2;
 export const DOOR_FADE_OUT = 0.16;
 export const DOOR_FADE_IN = 0.22;
 export const ROOM_BANNER_TIME = 2.2;
+/** How close to the middle of a bench or a lever counts as beside it */
+export const BENCH_REACH = 34;
+/** Seconds a message such as "a gate opens" stays */
+export const NOTICE_TIME = 3.6;
 
 export interface WorldRoomSource {
   id: string;
@@ -17,12 +21,23 @@ export interface WorldRoomSource {
   rows: string[];
 }
 
+/** What opens the gates inside rooms. A gate, once open, stays open for good */
+export interface GateRules {
+  /** Room with the lever -> room whose gate it opens */
+  levers: Record<string, string>;
+  /** Rooms whose gate opens when all of their lamps burn */
+  lamps: string[];
+  /** Room -> doors behind its gate. Whoever comes in that way finds the gate open */
+  behind: Record<string, string[]>;
+}
+
 export interface WorldDef {
   startRoom: string;
   rooms: Record<string, LevelData>;
   /** "room:door" -> where it leads */
   links: Record<string, { room: string; door: string }>;
   shardsTotal: number;
+  gates: GateRules;
 }
 
 export interface WorldProgress {
@@ -36,6 +51,10 @@ export interface WorldProgress {
   /** "room:col,row" keys */
   shards: string[];
   broken: string[];
+  /** Rooms whose gate has been opened */
+  opened: string[];
+  /** Lamps lit, as "room:col,row" keys */
+  lamps: string[];
   timeMs: number;
   deaths: number;
 }
@@ -79,6 +98,20 @@ export function parseRoom(src: WorldRoomSource): LevelData {
     });
   });
 
+  // A gate that touches the edge leads out of the world: it never opens
+  const sealed: Array<[number, number]> = [];
+  tiles.forEach((line, r) =>
+    line.forEach((t, c) => {
+      if (t === 'LOCKED_GATE' && (r === 0 || c === 0 || r === tiles.length - 1 || c === cols - 1)) sealed.push([c, r]);
+    })
+  );
+  while (sealed.length > 0) {
+    const [c, r] = sealed.pop()!;
+    if (tiles[r]?.[c] !== 'LOCKED_GATE') continue;
+    tiles[r][c] = 'SEALED_GATE';
+    sealed.push([c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]);
+  }
+
   const doors: RoomDoor[] = [];
   for (const d of found.values()) {
     const side = sideOf(d, cols, tiles.length);
@@ -106,7 +139,8 @@ export function isShardTile(t: TileType): boolean {
 export function buildWorld(
   startRoom: string,
   sources: WorldRoomSource[],
-  linkList: Array<[string, string, string, string]>
+  linkList: Array<[string, string, string, string]>,
+  gates: GateRules = { levers: {}, lamps: [], behind: {} }
 ): WorldDef {
   const rooms: Record<string, LevelData> = {};
   let shardsTotal = 0;
@@ -120,22 +154,24 @@ export function buildWorld(
     links[`${ra}:${da}`] = { room: rb, door: db };
     links[`${rb}:${db}`] = { room: ra, door: da };
   }
-  return { startRoom, rooms, links, shardsTotal };
+  return { startRoom, rooms, links, shardsTotal, gates };
 }
 
-/** Where the player stands after coming in through a door. */
-export function arrivalAt(room: LevelData, doorId: string): Arrival | null {
+/**
+ * Where the player stands after coming in through a door. `heading` picks the side of the
+ * hole when climbing up out of a floor.
+ */
+export function arrivalAt(room: LevelData, doorId: string, heading: 1 | -1 = 1): Arrival | null {
   const d = room.room?.doors.find((x) => x.id === doorId);
   if (!d) return null;
   if (d.side === 'left') return { col: d.c1 + 2, row: d.r1, facing: 1 };
   if (d.side === 'right') return { col: d.c0 - 2, row: d.r1, facing: -1 };
   if (d.side === 'top') return { col: Math.floor((d.c0 + d.c1) / 2), row: d.r1 + 1, facing: 1 };
   // Climbing up out of a floor opening: stand on the first firm ground beside the hole
+  const sides: Array<1 | -1> = heading === 1 ? [1, -1] : [-1, 1];
   for (let r = d.r0; r >= 0; r--) {
-    for (const [col, facing] of [
-      [d.c1 + 1, 1],
-      [d.c0 - 1, -1],
-    ] as Array<[number, 1 | -1]>) {
+    for (const facing of sides) {
+      const col = facing === 1 ? d.c1 + 1 : d.c0 - 1;
       if (getTileAt(room, col, r) === 'EMPTY' && getTileAt(room, col, r + 1) === 'UNIVERSAL_SOLID') {
         return { col, row: r, facing };
       }
@@ -187,6 +223,8 @@ export function createWorldProgress(def: WorldDef): WorldProgress {
     visited: [def.startRoom],
     shards: [],
     broken: [],
+    opened: [],
+    lamps: [],
     timeMs: 0,
     deaths: 0,
   };
@@ -204,6 +242,58 @@ function findRest(room: LevelData): WorldProgress['rest'] | null {
     if (col >= 0) return { room: room.id, col, row };
   }
   return null;
+}
+
+export interface Lever {
+  x: number;
+  floorY: number;
+  /** The room whose gate it opens */
+  opens: string;
+}
+
+export function findLever(def: WorldDef, room: LevelData): Lever | null {
+  const opens = def.gates.levers[room.id];
+  if (!opens) return null;
+  for (let row = 0; row < room.rows; row++) {
+    const col = room.tiles[row].indexOf('LEVER');
+    if (col >= 0) return { x: (col + 0.5) * TILE_SIZE, floorY: (row + 1) * TILE_SIZE, opens };
+  }
+  return null;
+}
+
+/** Keys of every lamp in a room */
+export function lampsOf(room: LevelData): string[] {
+  const keys: string[] = [];
+  room.tiles.forEach((line, r) =>
+    line.forEach((t, c) => {
+      if (t === 'LAMP') keys.push(`${room.id}:${c},${r}`);
+    })
+  );
+  return keys;
+}
+
+export interface Bench {
+  /** Middle of the seat, and the floor it stands on, in world pixels */
+  x: number;
+  floorY: number;
+  lanternX: number;
+  col: number;
+  row: number;
+}
+
+/** Every rest lantern gets a bench, on whichever side has open floor and room to stand. */
+export function findBench(room: LevelData): Bench | null {
+  const lantern = findRest(room);
+  if (!lantern) return null;
+  const { col, row } = lantern;
+  const clear = (c: number) =>
+    getTileAt(room, c, row + 1) === 'UNIVERSAL_SOLID' &&
+    [row, row - 1, row - 2].every((r) => getTileAt(room, c, r) === 'EMPTY');
+  // The third tile keeps walls and platforms from crowding the end of the bench
+  const side = [1, -1].find((s) => [1, 2, 3].every((n) => clear(col + s * n)));
+  if (!side) return null;
+  const lanternX = (col + 0.5) * TILE_SIZE;
+  return { x: lanternX + side * 1.6 * TILE_SIZE, floorY: (row + 1) * TILE_SIZE, lanternX, col, row };
 }
 
 /** Accepts anything read from storage; returns null when it can't be continued from. */
@@ -239,6 +329,8 @@ export function sanitizeWorldProgress(def: WorldDef, raw: unknown): WorldProgres
     visited: [...new Set([def.startRoom, p.room, ...strings(p.visited)])].filter((r) => def.rooms[r]),
     shards: keepKeys(p.shards, isShardTile),
     broken: keepKeys(p.broken, (t) => t === 'BREAKABLE_WALL'),
+    opened: [...new Set(strings(p.opened))].filter((r) => def.rooms[r]),
+    lamps: keepKeys(p.lamps, (t) => t === 'LAMP'),
     timeMs: count(p.timeMs),
     deaths: Math.round(count(p.deaths)),
   };

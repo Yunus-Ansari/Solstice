@@ -16,10 +16,15 @@ import {
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
 import { drawLevelNpcs, type SpeechView } from './npcRenderer';
-import { drawAtmosphericProps } from './propsRenderer';
+import { drawAtmosphericProps, hangingLights } from './propsRenderer';
+import { drawRestSpot, drawSitPrompt } from './restSpotRenderer';
 import { getPalette, type RealityPalette } from './palettes';
-import { drawParallaxBackdrop } from './parallax';
 import { drawTiles } from './tileRenderer';
+import { drawBackdropStill, drawPictureBackdrop, lookOf } from './biomes';
+import { drawDarkness, type Light } from './darknessRenderer';
+import { drawFixtures } from './fixturesRenderer';
+import { drawLife } from './lifeRenderer';
+import { drawWaterFront, type WaterView } from './waterRenderer';
 
 /**
  * Dual-buffer HTML5 2D Canvas renderer for SOLSTICE.
@@ -40,6 +45,7 @@ export class SolsticeRenderer {
   private mobileFocusY = INTERNAL_HEIGHT / 2;
   private mobileLookAheadX = 0;
   private lastLevelId = '';
+  private cssPerUnit = 1;
   private canvasCssW = INTERNAL_WIDTH;
   private canvasCssH = INTERNAL_HEIGHT;
   /** What the player sees, before the camera is added */
@@ -138,7 +144,10 @@ export class SolsticeRenderer {
     const isPortraitViewport =
       typeof window !== 'undefined' && window.innerHeight > window.innerWidth && window.innerWidth < 768;
     // Portrait handheld uses crisp 1.55x sweet-spot zoom with smooth directional look-ahead; landscape keeps 1.25x!
-    const zoom = isMobileViewport ? (isPortraitViewport ? 1.55 : 1.25) : 1;
+    // On a computer the big Explore rooms made the Traveler tiny, so it gets the landscape view too.
+    // Trials keep the full picture for their arenas, and two players need room to spread out.
+    const isExploring = Boolean(sim.world) && sim.twoPlayerMode === 'off';
+    const zoom = isMobileViewport ? (isPortraitViewport ? 1.55 : 1.25) : isExploring ? 1.25 : 1;
 
     // Compute mobile zoom state once so BOTH normal frames AND shockwave frames match 1:1 (zero zoom snap on shift!)
     let activeZoom = 1;
@@ -157,7 +166,11 @@ export class SolsticeRenderer {
         viewW / 2,
         Math.min(INTERNAL_WIDTH - viewW / 2, px + this.mobileLookAheadX)
       );
-      const targetY = Math.max(viewH / 2, Math.min(INTERNAL_HEIGHT - viewH / 2, py));
+      // Looking up or down moves the camera; without this the zoomed view would follow the player back
+      const targetY = Math.max(
+        viewH / 2,
+        Math.min(INTERNAL_HEIGHT - viewH / 2, py + sim.camera.peekY)
+      );
       if (sim.world && this.lastLevelId !== sim.level.id) {
         // New room: cut straight to the player instead of panning across
         this.mobileFocusX = targetX;
@@ -176,6 +189,7 @@ export class SolsticeRenderer {
     // On phones the picture is cropped to fill the screen, so work out what is really visible
     const cover = Math.max(this.canvasCssW / INTERNAL_WIDTH, this.canvasCssH / INTERNAL_HEIGHT);
     const cssPerUnit = cover * activeZoom;
+    this.cssPerUnit = cssPerUnit;
     const seenW = this.canvasCssW / cssPerUnit;
     const seenH = this.canvasCssH / cssPerUnit;
     this.speechFrame = this.speechOutsidePicture
@@ -416,6 +430,24 @@ export class SolsticeRenderer {
       ctx.fillText(sim.level.name, INTERNAL_WIDTH / 2, y);
       ctx.restore();
     }
+    if (w.notice) {
+      const left = w.notice.t;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, left / 0.6));
+      ctx.textAlign = 'center';
+      const y = INTERNAL_HEIGHT - 92;
+      const band = ctx.createLinearGradient(INTERNAL_WIDTH * 0.24, 0, INTERNAL_WIDTH * 0.76, 0);
+      band.addColorStop(0, 'rgba(7, 9, 20, 0)');
+      band.addColorStop(0.3, 'rgba(7, 9, 20, 0.74)');
+      band.addColorStop(0.7, 'rgba(7, 9, 20, 0.74)');
+      band.addColorStop(1, 'rgba(7, 9, 20, 0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(0, y - 24 * zoom, INTERNAL_WIDTH, 36 * zoom);
+      ctx.font = `600 ${17 * zoom}px "Cinzel", Georgia, serif`;
+      ctx.fillStyle = '#FFF7DF';
+      ctx.fillText(w.notice.text, INTERNAL_WIDTH / 2, y);
+      ctx.restore();
+    }
     const fade = sim.fadeAlpha;
     if (fade > 0) {
       ctx.fillStyle = `rgba(5, 7, 16, ${fade})`;
@@ -435,30 +467,59 @@ export class SolsticeRenderer {
     sim: GameSimulation
   ): void {
     const pal = getPalette(reality);
-    drawParallaxBackdrop(ctx, pal, reality, time, sim.camera.x + INTERNAL_WIDTH / 2, sim.camera.y + INTERNAL_HEIGHT / 2);
+    const look = lookOf(level);
+    drawPictureBackdrop(ctx, look.scenery, reality, time, sim.camera.x, sim.camera.y, look.along, look.up);
     this.drawAmbientMotes(ctx, sim, pal);
 
     const relicTrack = level.audioRelicId ? getTrackById(level.audioRelicId) : null;
 
     ctx.save();
     ctx.translate(-Math.round(sim.camera.x), Math.round(GRID_Y_OFFSET - sim.camera.y));
+    const people = sim.player2 ? [sim.player, sim.player2] : [sim.player];
     // Hollow Knight-style atmospheric background props (lanterns, pillars, droplets) across ALL 20 levels!
-    drawAtmosphericProps(ctx, level, reality, time, sim.camera.x, INTERNAL_WIDTH);
+    drawAtmosphericProps(ctx, level, reality, time, sim.camera.x, INTERNAL_WIDTH, people);
+    // Split-screen panes shift the picture vertically, so they keep every row
+    const view: WaterView =
+      sim.twoPlayerMode === 'versus'
+        ? { x: sim.camera.x, y: 0, w: INTERNAL_WIDTH, h: level.rows * 32 }
+        : { x: sim.camera.x, y: sim.camera.y, w: INTERNAL_WIDTH, h: INTERNAL_HEIGHT };
     drawTiles(ctx, level, pal, reality, time, shards, denyTimer, {
       relicOwned: sim.relicAlreadyOwned,
       relicCollected: sim.relicCollected,
       relicAccent: relicTrack?.accent ?? '#C4B5FD',
       activeCheckpointKey: sim.activeCheckpointKey,
+      ownRestSpot: Boolean(sim.world?.bench),
+      bloomAges: sim.bloomAges,
       crumbleMap: sim.crumbleMap,
       dashOrbs: sim.dashOrbs,
-      // Split-screen panes shift the picture vertically, so they keep every row
-      view:
-        sim.twoPlayerMode === 'versus'
-          ? { x: sim.camera.x, y: 0, w: INTERNAL_WIDTH, h: level.rows * 32 }
-          : { x: sim.camera.x, y: sim.camera.y, w: INTERNAL_WIDTH, h: INTERNAL_HEIGHT },
+      effects: GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity,
+      swimmers: people,
+      view,
     });
 
+    const world = sim.world;
+    if (world) {
+      const lively = GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity > 0;
+      if (lively) drawLife(ctx, level, look.stone, look.tones[reality], reality, time, view, people);
+      drawFixtures(ctx, level, {
+        reality,
+        time,
+        view,
+        lamps: world.progress.lamps,
+        leverPulled: Boolean(world.lever && world.progress.opened.includes(world.lever.opens)),
+        leverAt: world.leverAt,
+        broken: sim.crumbleMap,
+      });
+      if (world.lever) drawSitPrompt(ctx, world.lever, sim.leverPrompt, this.cssPerUnit, 'Pull');
+    }
+
     // Phase 1 Story Mode: friendly NPCs & non-blocking lore whispers (0 DB bytes)
+    if (sim.world?.bench) {
+      const spot = sim.world.bench;
+      const lit = sim.activeCheckpointKey === `${spot.col},${spot.row}`;
+      drawRestSpot(ctx, spot, reality, time, lit, sim.player.sitting ?? 0, GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity);
+      drawSitPrompt(ctx, sim.world.bench, sim.sitPrompt, this.cssPerUnit);
+    }
     const frame = this.speechFrame;
     const camX = Math.round(sim.camera.x);
     const camY = Math.round(sim.camera.y - GRID_Y_OFFSET);
@@ -478,15 +539,6 @@ export class SolsticeRenderer {
       },
       [sim.player, ...(sim.player2 ? [sim.player2] : []), ...sim.enemies]
     );
-
-    // Dash afterimage trail
-    for (const a of sim.afterimages) {
-      const ratio = 1 - a.life / a.maxLife;
-      ctx.save();
-      ctx.globalAlpha = ratio * 0.42;
-      drawGhostTraveler(ctx, a.x, a.y, a.facing, a.reality);
-      ctx.restore();
-    }
 
     // All 5 dual-reality enemy archetypes + turret projectiles
     if (sim.enemies.length > 0 || sim.projectiles.length > 0) {
@@ -819,8 +871,19 @@ export class SolsticeRenderer {
       sim.world?.blink && sim.world.invulnTimer > 0 && Math.floor(time * 14) % 2 === 0;
     ctx.save();
     if (blinking) ctx.globalAlpha = 0.35;
-    drawCharacter(ctx, sim.player, pal, reality, time, getStyleById(sim.activeStyleId), sim.activePetId);
+    drawCharacter(
+      ctx,
+      sim.player,
+      pal,
+      reality,
+      time,
+      getStyleById(sim.activeStyleId),
+      sim.activePetId,
+      sim.camera.peekY / 110
+    );
     ctx.restore();
+    // The near side of the water covers whoever is in it
+    if (reality === 'solar') drawWaterFront(ctx, level, view);
     if (sim.twoPlayerMode !== 'off' && !sim.player.dead) {
       ctx.save();
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
@@ -831,6 +894,7 @@ export class SolsticeRenderer {
     }
     this.drawParticles(ctx, sim);
     ctx.restore();
+    if (world && look.dark > 0) drawDarkness(ctx, look.dark, reality, this.lightsOf(sim, reality, time));
 
     // Dramatic Boss Intro Title Banner (slams across screen during 1.6s freeze!)
     if ((level.id === 'level-16' || level.id === 'level-20') && sim.bossState === 'intro') {
@@ -992,6 +1056,52 @@ export class SolsticeRenderer {
     ctx.restore();
   }
 
+  /** Everything in view that gives light, for places under the ground */
+  private lightsOf(sim: GameSimulation, reality: Reality, time: number): Light[] {
+    const ox = -Math.round(sim.camera.x);
+    const oy = Math.round(GRID_Y_OFFSET - sim.camera.y);
+    const lights: Light[] = [];
+    const add = (x: number, y: number, r: number, power: number) => {
+      if (x + ox > -r && x + ox < INTERNAL_WIDTH + r && y + oy > -r && y + oy < INTERNAL_HEIGHT + r) {
+        lights.push({ x: x + ox, y: y + oy, r, power });
+      }
+    };
+    const breath = 1 + Math.sin(time * 2.3) * 0.015;
+    const p = sim.player;
+    if (!p.dead) add(p.x + p.w / 2 + p.facing * 8, p.y + p.h / 2, 250 * breath, 1);
+    for (const l of hangingLights) add(l.x, l.y + 14, 140, 0.8);
+    for (const d of sim.level.room?.doors ?? []) add(((d.c0 + d.c1 + 1) / 2) * 32, ((d.r0 + d.r1 + 1) / 2) * 32, 170, 0.85);
+    for (const e of sim.enemies) add(e.x + e.w / 2, e.y + e.h / 2, e.kind === reality ? 84 : 46, e.kind === reality ? 0.8 : 0.4);
+    for (const o of sim.projectiles) add(o.x, o.y, 60, 0.7);
+    const world = sim.world;
+    if (world) {
+      if (world.bench) add(world.bench.lanternX, world.bench.floorY - 40, 220, 0.95);
+      for (const key of world.progress.lamps) {
+        const [room, spot] = key.split(':');
+        if (room !== sim.level.id) continue;
+        const [c, r] = spot.split(',').map(Number);
+        add((c + 0.5) * 32, r * 32 + 2, 210 * breath, 0.95);
+      }
+      if (world.lever) add(world.lever.x, world.lever.floorY - 28, 80, 0.7);
+    }
+    const c0 = Math.max(0, Math.floor(sim.camera.x / 32) - 1);
+    const r0 = Math.max(0, Math.floor(sim.camera.y / 32) - 1);
+    for (let r = r0; r < Math.min(sim.level.rows, r0 + 20); r++) {
+      for (let c = c0; c < Math.min(sim.level.cols, c0 + 33); c++) {
+        const t = sim.level.tiles[r][c];
+        const x = (c + 0.5) * 32;
+        const y = (r + 0.5) * 32;
+        if (t === 'SOLAR_SPIKE' || t === 'ECLIPSE_SPIKE') add(x, y + 8, 58, 0.6);
+        else if (t === 'LAMP' || t === 'JAR') add(x, y, 40, 0.4);
+        else if (t === 'LOCKED_GATE' || t === 'SEALED_GATE' || t === 'BREAKABLE_WALL') add(x, y, 58, 0.42);
+        else if (t === 'THERMAL_UPDRAFT') add(x, y, 56, 0.3);
+        else if (t === 'SOLAR_SOLID' || t === 'ECLIPSE_SOLID' || t === 'CRUMBLE_BLOCK') add(x, y, 44, 0.4);
+      }
+    }
+    for (const s of sim.shards) if (!s.collected) add((s.col + 0.5) * 32, (s.row + 0.5) * 32, 74, 0.8);
+    return lights;
+  }
+
   private drawParticles(ctx: CanvasRenderingContext2D, sim: GameSimulation): void {
     ctx.save();
     for (const p of sim.particles.particles) {
@@ -1047,7 +1157,7 @@ export function renderLevelThumbnail(canvas: HTMLCanvasElement, level: LevelData
   ctx.scale(w / viewW, h / viewH);
 
   const pal = getPalette(level.startingReality);
-  drawParallaxBackdrop(ctx, pal, level.startingReality, 0, viewW / 2, viewH / 2);
+  drawBackdropStill(ctx, lookOf(level).scenery, level.startingReality, viewW, viewH);
 
   ctx.save();
   ctx.translate(0, GRID_Y_OFFSET);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Diamond, Pause, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Diamond, Map as MapIcon, Pause, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { paginateSpeech, speechPageAt } from '../engine/speech';
 import { stickVector, trailBase, type StickVector } from '../engine/touchStick';
 import type { Reality } from '../engine/types';
@@ -18,6 +18,7 @@ interface HandheldHudInfo {
   onToggleMute: () => void;
   onRestart: () => void;
   onPause: () => void;
+  onOpenMap?: () => void;
 }
 
 interface MobileControlsProps {
@@ -424,6 +425,15 @@ export function MobileControls({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {hudInfo.onOpenMap && (
+                  <button
+                    onClick={hudInfo.onOpenMap}
+                    aria-label="Open map"
+                    className="flex h-7 w-7 items-center justify-center rounded-full border border-[#FFD166]/50 bg-[#070A16] text-[#FFD166]"
+                  >
+                    <MapIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
                 <button
                   onClick={hudInfo.onToggleMute}
                   aria-label="Toggle mute"
@@ -454,7 +464,7 @@ export function MobileControls({
               {hudInfo ? (
                 <>
                   {hudInfo.hearts ? (
-                    <Hearts hearts={hudInfo.hearts.left} max={hudInfo.hearts.max} />
+                    <Hearts hearts={hudInfo.hearts.left} max={hudInfo.hearts.max} reality={reality} />
                   ) : (
                     <span>{formatTimeMs(hudInfo.timerMs)}</span>
                   )}

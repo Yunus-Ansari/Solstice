@@ -14,7 +14,7 @@ export const TRAVELER_STYLES: TravelerStyle[] = [
   {
     id: 'classic',
     name: 'Classic Pilgrim',
-    description: 'Signature dual-reality traveler',
+    description: 'Signature dual-reality pilgrim',
     requiredShards: 0,
     solarScarf: '#FFD166',
     eclipseScarf: '#38F2E6',

@@ -10,7 +10,7 @@ import { SOUNDSCAPE_TRACKS } from '../audio/tracks';
 import { INTERNAL_HEIGHT, INTERNAL_WIDTH } from '../engine/constants';
 import type { Reality } from '../engine/types';
 import { getPalette } from '../render/palettes';
-import { drawParallaxBackdrop } from '../render/parallax';
+import { TITLE_SUN, TitleScene } from '../render/titleScene';
 
 interface TitleScreenProps {
   muted: boolean;
@@ -37,11 +37,14 @@ interface TitleScreenProps {
   onOpenAccount: () => void;
   onToggleFullscreen: () => void;
   onToggleMute: () => void;
+  /** What the traveler on the title picture wears, and who keeps them company */
+  styleId: string;
+  petId: string;
 }
 
 /**
- * Full-bleed animated Solar/Eclipse title backdrop with periodic radial shockwaves
- * sweeping organically across geometric temple silhouettes.
+ * The title: the traveler rests over the ruined city while, every few seconds, a wave from
+ * the sun turns one world into the other.
  */
 export function TitleScreen({
   muted,
@@ -68,8 +71,12 @@ export function TitleScreen({
   onOpenAccount,
   onToggleFullscreen,
   onToggleMute,
+  styleId,
+  petId,
 }: TitleScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const looks = useRef({ styleId, petId });
+  looks.current = { styleId, petId };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -77,15 +84,10 @@ export function TitleScreen({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const solarBuf = document.createElement('canvas');
-    solarBuf.width = INTERNAL_WIDTH;
-    solarBuf.height = INTERNAL_HEIGHT;
-    const sCtx = solarBuf.getContext('2d')!;
-
-    const eclipseBuf = document.createElement('canvas');
-    eclipseBuf.width = INTERNAL_WIDTH;
-    eclipseBuf.height = INTERNAL_HEIGHT;
-    const eCtx = eclipseBuf.getContext('2d')!;
+    // The side the wave is opening onto, painted at full size so nothing turns blurry
+    const nextBuf = document.createElement('canvas');
+    const nextCtx = nextBuf.getContext('2d')!;
+    const scene = new TitleScene();
 
     let rafId = 0;
     let time = 0;
@@ -100,9 +102,6 @@ export function TitleScreen({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       time += dt;
-
-      const driftX = INTERNAL_WIDTH / 2 + Math.sin(time * 0.28) * 140;
-      const driftY = INTERNAL_HEIGHT / 2 + Math.cos(time * 0.21) * 55;
 
       if (!waveActive) {
         waveTimer -= dt;
@@ -125,29 +124,33 @@ export function TitleScreen({
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
+        nextBuf.width = targetW;
+        nextBuf.height = targetH;
       }
+
+      // Held upright, a phone shows only the middle of the picture
+      const tall = canvas.clientHeight > canvas.clientWidth;
+      const { styleId, petId } = looks.current;
+      scene.step(dt, time);
 
       ctx.save();
       ctx.scale(dpr, dpr);
+      scene.draw(ctx, reality, time, tall, styleId, petId);
 
       if (waveActive) {
-        const from: Reality = reality;
         const to: Reality = reality === 'solar' ? 'eclipse' : 'solar';
-
-        drawParallaxBackdrop(sCtx, getPalette(from), from, time, driftX, driftY);
-        drawParallaxBackdrop(eCtx, getPalette(to), to, time, driftX, driftY);
-
-        ctx.drawImage(solarBuf, 0, 0);
+        nextCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        scene.draw(nextCtx, to, time, tall, styleId, petId);
 
         const p = Math.min(1, waveElapsed / waveDuration);
         const eased = 1 - Math.pow(1 - p, 2.5);
-        const r = eased * 780;
+        const r = eased * 800;
 
         ctx.save();
         ctx.beginPath();
-        ctx.arc(INTERNAL_WIDTH / 2, INTERNAL_HEIGHT * 0.34, r, 0, Math.PI * 2);
+        ctx.arc(TITLE_SUN.x, TITLE_SUN.y, r, 0, Math.PI * 2);
         ctx.clip();
-        ctx.drawImage(eclipseBuf, 0, 0);
+        ctx.drawImage(nextBuf, 0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
         ctx.restore();
 
         const rim = to === 'solar' ? '#FFD166' : '#38F2E6';
@@ -158,11 +161,9 @@ export function TitleScreen({
         ctx.shadowColor = rim;
         ctx.shadowBlur = 22;
         ctx.beginPath();
-        ctx.arc(INTERNAL_WIDTH / 2, INTERNAL_HEIGHT * 0.34, r, 0, Math.PI * 2);
+        ctx.arc(TITLE_SUN.x, TITLE_SUN.y, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-      } else {
-        drawParallaxBackdrop(ctx, getPalette(reality), reality, time, driftX, driftY);
       }
 
       // Soft ambient floating motes
@@ -267,7 +268,7 @@ export function TitleScreen({
 
           <button
             onClick={onOpenStyles}
-            aria-label="Open traveler styles"
+            aria-label="Open pilgrim styles"
             className="flex h-8 items-center gap-1 rounded-full border border-[#FFD166]/30 bg-[#0B0E1D]/72 px-2.5 text-[11px] font-mono-tech text-[#FFF3D6]/90 transition hover:scale-105 hover:border-[#FFD166]/70 hover:text-[#FFD166] sm:h-9 sm:gap-1.5 sm:bg-[#0B0E1D]/48 sm:px-3 sm:backdrop-blur-md"
           >
             <Palette className="h-3.5 w-3.5 text-[#FFD166]" />
@@ -325,7 +326,7 @@ export function TitleScreen({
 
         <p className="mt-2.5 max-w-md text-xs font-medium tracking-wide text-[#FFF3D6]/92 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:mt-4 sm:text-sm [@media(max-height:460px)]:mt-1.5">
           Shift instantaneously between <span className="font-semibold text-[#FFD166]">Solar</span> and{' '}
-          <span className="font-semibold text-[#38F2E6]">Eclipse</span>. Turn lethal spikes into springs.
+          <span className="font-semibold text-[#38F2E6]">Eclipse</span>. Turn deadly thorns into flowers that launch you.
           Defy the lock.
         </p>
 

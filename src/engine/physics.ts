@@ -5,8 +5,10 @@ import {
   BOUNCE_VEL,
   CORNER_CORRECTION_PX,
   COYOTE_TIME,
+  DASH_BURST,
   DASH_COOLDOWN,
   DASH_DURATION,
+  DASH_EASE,
   DASH_END_SPEED_RATIO,
   DASH_SPEED,
   GRAVITY_FALL,
@@ -39,7 +41,9 @@ import {
   WATER_DRAG,
   WATER_EDGE_STEP_PX,
   WATER_GRAVITY,
-  WATER_MAX_FALL,
+  WATER_DIVE_VEL,
+  WATER_RISE_VEL,
+  WATER_SINK,
   WATER_MAX_SPEED,
   WATER_SWIM_VEL,
 } from './constants';
@@ -62,7 +66,7 @@ export function isTileSolid(
   col?: number,
   row?: number
 ): boolean {
-  if (tile === 'UNIVERSAL_SOLID') return true;
+  if (tile === 'UNIVERSAL_SOLID' || tile === 'SEALED_GATE') return true;
   if (tile === 'CRUMBLE_BLOCK') {
     if (!crumbleMap || col === undefined || row === undefined) return true;
     const st = crumbleMap.get(`${col},${row}`);
@@ -158,6 +162,7 @@ export function createPlayerAt(spawnCol: number, spawnRow: number): PlayerState 
     wallJumpDir: 0,
     phaseCooldownTimer: 0,
     bounceCooldownTimer: 0,
+    thrown: false,
     dashAvailable: true,
     dashTimer: 0,
     dashCooldownTimer: 0,
@@ -481,8 +486,8 @@ export function stepPlayerPhysics(
     player.dashTimer = DASH_DURATION;
     player.dashCooldownTimer = DASH_COOLDOWN;
     player.dashAvailable = false;
-    player.vx = player.dashDirX * DASH_SPEED;
-    player.vy = player.dashDirY * DASH_SPEED;
+    player.vx = player.dashDirX * DASH_SPEED * DASH_BURST;
+    player.vy = player.dashDirY * DASH_SPEED * DASH_BURST;
     if (dx !== 0) player.facing = dx > 0 ? 1 : -1;
     player.squashX = Math.abs(dx) > Math.abs(dy) ? 1.38 : 0.72;
     player.squashY = Math.abs(dx) > Math.abs(dy) ? 0.72 : 1.38;
@@ -496,12 +501,15 @@ export function stepPlayerPhysics(
   const isDashing = player.dashTimer > 0;
   if (isDashing) {
     player.dashTimer = Math.max(0, player.dashTimer - dt);
-    player.vx = player.dashDirX * DASH_SPEED;
-    player.vy = player.dashDirY * DASH_SPEED;
+    // Bursts forward, then eases off
+    const progress = Math.max(0, 1 - player.dashTimer / DASH_DURATION);
+    const speed = DASH_SPEED * (DASH_BURST - DASH_EASE * progress);
+    player.vx = player.dashDirX * speed;
+    player.vy = player.dashDirY * speed;
     if (player.dashTimer === 0) {
       // Smooth carry-over velocity out of dash
-      player.vx *= DASH_END_SPEED_RATIO;
-      player.vy *= player.vy < 0 ? 0.56 : 0.72;
+      player.vx = player.dashDirX * DASH_SPEED * DASH_END_SPEED_RATIO;
+      player.vy = player.dashDirY * DASH_SPEED * (player.dashDirY < 0 ? 0.56 : 0.72);
     }
   } else {
     // Buffer jump input
@@ -582,6 +590,7 @@ export function stepPlayerPhysics(
     } else if (player.jumpBufferTimer > 0) {
       if (player.grounded || player.coyoteTimer > 0) {
         player.vy = JUMP_VEL;
+        player.thrown = false;
         player.grounded = false;
         player.coyoteTimer = 0;
         player.jumpBufferTimer = 0;
@@ -594,6 +603,7 @@ export function stepPlayerPhysics(
           const launchDir: 1 | -1 = wDir === 1 ? -1 : 1;
           player.vx = launchDir * WALL_JUMP_VX;
           player.vy = WALL_JUMP_VY;
+          player.thrown = false;
           player.facing = launchDir;
           player.wallJumpLockTimer = WALL_JUMP_LOCK_TIME;
           player.wallJumpDir = launchDir;
@@ -607,8 +617,10 @@ export function stepPlayerPhysics(
       }
     }
 
-    // Variable jump height cut
-    if (input.jumpReleased && player.vy < 0 && player.bounceCooldownTimer <= 0) {
+    // Variable jump height cut. A flower's throw is never cut: letting go of the jump that
+    // landed on it used to take three quarters of the height away
+    if (player.vy >= 0) player.thrown = false;
+    if (input.jumpReleased && player.vy < 0 && !player.thrown) {
       player.vy *= VARIABLE_JUMP_CUT;
     }
 
@@ -621,7 +633,14 @@ export function stepPlayerPhysics(
     // Gravity (Oasis water buoyancy / Solar thermal updraft / normal asymmetric fall)
     if (player.inWater) {
       if (!input.jumpHeld) {
-        player.vy = Math.min(player.vy + WATER_GRAVITY * dt, WATER_MAX_FALL);
+        if (input.moveY > 0.3) {
+          player.vy = approach(player.vy, WATER_DIVE_VEL, 1300 * dt);
+        } else if (input.moveY < -0.3) {
+          // Up brings you to the surface and keeps you there; only a jump leaves the water
+          player.vy = approach(player.vy, atWaterSurface ? 0 : WATER_RISE_VEL, 1500 * dt);
+        } else {
+          player.vy = approach(player.vy, WATER_SINK, WATER_GRAVITY * dt);
+        }
       }
     } else if (player.inUpdraft) {
       player.vy = Math.max(UPDRAFT_MAX_RISE, player.vy - UPDRAFT_ACCEL * dt);
@@ -793,8 +812,9 @@ export function stepPlayerPhysics(
           player.dashAvailable = true;
           player.dashTimer = 0;
           player.bounceCooldownTimer = BOUNCE_COOLDOWN;
-          player.squashX = 0.68;
-          player.squashY = 1.38;
+          player.thrown = true;
+          player.squashX = 0.6;
+          player.squashY = 1.5;
           events.bounced = true;
           events.bounceX = tx + TILE_SIZE / 2;
           events.bounceY = ty + 20;
@@ -848,6 +868,7 @@ export function stepPlayerPhysics(
       if (Math.hypot(playerCx - ox, playerCy - oy) < 22) {
         orb.active = false;
         player.dashAvailable = true;
+        player.dashCooldownTimer = 0;
         events.refilledOrb = { col: orb.col, row: orb.row };
       }
     }

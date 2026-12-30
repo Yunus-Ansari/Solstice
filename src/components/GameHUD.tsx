@@ -3,6 +3,7 @@ import {
   Diamond,
   Gamepad2,
   Lock,
+  Map as MapIcon,
   Maximize2,
   Minimize2,
   Moon,
@@ -37,6 +38,8 @@ interface GameHUDProps {
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onOpenSoundscapes: () => void;
+  /** Only in Explore */
+  onOpenMap?: () => void;
   onReturnToEditor?: () => void;
 }
 
@@ -52,6 +55,7 @@ export function GameHUD({
   onToggleMute,
   onToggleFullscreen,
   onOpenSoundscapes,
+  onOpenMap,
   onReturnToEditor,
 }: GameHUDProps) {
   const isSolar = snap.reality === 'solar';
@@ -156,7 +160,8 @@ export function GameHUD({
               <Hearts
                 hearts={snap.world.hearts}
                 max={snap.world.maxHearts}
-                className="h-3.5 w-3.5 sm:h-4 sm:w-4"
+                reality={snap.reality}
+                className="-my-1 h-[20px] sm:h-[24px]"
               />
             ) : (
               <>
@@ -196,6 +201,16 @@ export function GameHUD({
           </div>
 
           <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5">
+            {onOpenMap && (
+              <button
+                onClick={onOpenMap}
+                title="Map (Tab)"
+                aria-label="Open map"
+                className="flex h-6 w-6 items-center justify-center rounded-full border border-[#FFD166]/45 bg-[#0B0E1D]/82 text-[#FFD166] transition hover:border-[#FFD166] hover:text-[#FFE8A3] sm:h-8 sm:w-8 sm:bg-[#0B0E1D]/55 sm:backdrop-blur-md"
+              >
+                <MapIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              </button>
+            )}
             <button
               onClick={onOpenSoundscapes}
               title="Soundscapes ([ / ])"
@@ -375,6 +390,12 @@ export function GameHUD({
                 </kbd>
                 {snap.world ? 'Rest point' : 'Retry'}
               </span>
+              {onOpenMap && (
+                <span className="text-[#FFD166]">
+                  <kbd className="mr-1 rounded border border-[#FFD166]/45 bg-[#FFD166]/15 px-1.5 py-0.5 text-[10px]">TAB</kbd>
+                  Map
+                </span>
+              )}
             </div>
           </div>
         )

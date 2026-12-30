@@ -29,6 +29,9 @@ export const CHAR_TO_TILE: Record<string, TileType> = {
   'M': 'AUDIO_RELIC',
   'P': 'SPAWN',
   'X': 'EXIT_PORTAL',
+  '/': 'LEVER',
+  'i': 'LAMP',
+  'u': 'JAR',
 };
 
 export const TILE_TO_CHAR: Record<TileType, string> = {
@@ -59,6 +62,10 @@ export const TILE_TO_CHAR: Record<TileType, string> = {
   AUDIO_RELIC: 'M',
   SPAWN: 'P',
   EXIT_PORTAL: 'X',
+  LEVER: '/',
+  LAMP: 'i',
+  JAR: 'u',
+  SEALED_GATE: 'G',
   // World-room openings are never authored in the editor, so they export as plain air
   DOOR: '.',
 };

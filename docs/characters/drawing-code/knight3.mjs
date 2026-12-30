@@ -1,0 +1,8 @@
+import {open,sleep} from './cdp.mjs';import fs from 'node:fs';const dir=process.argv[2];const js=['concept','concept2','concept3','concept4','knight','oath2','knight3'].map(f=>fs.readFileSync(f+'.js','utf8')).join('\n');
+const b=await open({dir,w:1350,h:1330,port:9484});
+await b.ev(`(async()=>{${js};document.documentElement.style.overflow='hidden';document.body.style.cssText='margin:0;padding:16px;background:#120E18;color:#F6E8CE;font:600 18px Georgia,serif';
+const row=(h)=>{const d=document.createElement('div');d.style.cssText='display:flex;gap:10px;margin:8px 0 18px';if(h){const t=document.createElement('div');t.textContent=h;document.body.append(t);}document.body.append(d);return d;};const cv=(d,w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;d.append(c);return c.getContext('2d');};
+const K=[['1. The Sword','sword'],['2. The Banner','banner'],['3. The Lance','lance'],['4. The Great Blade','great']];
+for(const[t,o,m,h]of[[T.sun,KN.sun,false,'The four Knights, Sun side'],[T.moon,KN.moon,true,'The same four, Moon side']]){const r=row(h);for(const[n,k]of K){const c=cv(r,322,440);bg(c,t,322,440,405,4.4);at(c,k==='great'?200:k==='banner'?180:170,405,4.3,()=>knight3(c,o,m,k));c.fillStyle='#F6E8CE';c.font='600 19px Georgia';c.fillText(n,12,k==='banner'?430:430);}}
+const q=row('Small, about as you see them in the game, next to your character and the Oathkeeper');for(const[t,k]of[[T.sun,'sun'],[T.moon,'moon']]){const m=k==='moon',c=cv(q,654,290);bg(c,t,654,290,260,2);const S=1.75;at(c,34,260,S,()=>N9(c,t,false));K.forEach(([n,i],j)=>at(c,122+j*104,260,S,()=>knight3(c,KN[k],m,i)));at(c,582,260,S*1.5,()=>oath(c,OS[k],m,false));}})()`);
+await sleep(300);await b.shot('knight-options');console.log(b.logs);b.close();process.exit(0);

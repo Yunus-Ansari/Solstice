@@ -26,8 +26,8 @@ export const GRAVITY_RISE = 1700;
 export const GRAVITY_FALL = 2650;
 export const MAX_FALL_SPEED = 680;
 export const VARIABLE_JUMP_CUT = 0.5;
-export const BOUNCE_MULTIPLIER = 1.35;
-export const BOUNCE_VEL = JUMP_VEL * BOUNCE_MULTIPLIER; // -783 px/s
+export const BOUNCE_MULTIPLIER = 1.5;
+export const BOUNCE_VEL = JUMP_VEL * BOUNCE_MULTIPLIER; // -870 px/s
 
 // Platformer feel safeguards
 export const COYOTE_TIME = 0.1; // 100ms
@@ -43,8 +43,10 @@ export const WALL_JUMP_LOCK_TIME = 0.12; // 120ms
 
 // Air Dash (Celeste-inspired 8-directional burst, recharges on land/bounce/orb)
 export const DASH_SPEED = 540;
-export const DASH_DURATION = 0.145; // 145ms (~78px / 2.44 tiles)
-export const DASH_COOLDOWN = 0.18;
+export const DASH_BURST = 1.35; // starts this much faster than DASH_SPEED...
+export const DASH_EASE = 0.6; // ...and loses this much by the end
+export const DASH_DURATION = 0.18; // 180ms (~98px / 3 tiles)
+export const DASH_COOLDOWN = 0.32; // counted from the start of the dash; an orb clears it
 export const DASH_END_SPEED_RATIO = 0.48;
 
 // Crumbling blocks & dash refill orbs
@@ -56,7 +58,9 @@ export const DASH_ORB_RESPAWN = 2.0;
 export const ICE_ACCEL = 880;
 export const ICE_FRICTION = 260;
 export const WATER_GRAVITY = 380;
-export const WATER_MAX_FALL = 135;
+export const WATER_SINK = 70; // slow drift down while the pilgrim does nothing
+export const WATER_DIVE_VEL = 230; // holding down
+export const WATER_RISE_VEL = -200; // holding up on a stick; jump rises faster and leaps out
 export const WATER_SWIM_VEL = -235;
 export const WATER_BREACH_VEL = -550; // Crisp leap out of oasis water (clears up to 2-tile bank edges smoothly)
 export const WATER_EDGE_STEP_PX = 10; // Forgiving lip step-up when exiting water onto a ledge
@@ -76,6 +80,8 @@ export const PHASE_COOLDOWN = 0.12; // 120ms
 export const PHASE_NUDGE_PX = 6;
 export const PHASE_SHOCKWAVE_DURATION = 0.18; // 180ms
 export const BOUNCE_COOLDOWN = 0.09;
+/** Seconds a flower keeps moving after it has thrown somebody */
+export const BLOOM_SPRING_TIME = 0.95;
 
 // Juice timings
 export const DEATH_DURATION = 0.22; // 220ms shatter + reform
@@ -85,7 +91,7 @@ export const SHAKE_DECAY = 28;
 // Derived reachability constants (exported for level validator & tests)
 export const DERIVED_JUMP_APEX_PX = (JUMP_VEL * JUMP_VEL) / (2 * GRAVITY_RISE); // ~98.94px (3.09 tiles)
 export const DERIVED_JUMP_APEX_TILES = DERIVED_JUMP_APEX_PX / TILE_SIZE;
-export const DERIVED_BOUNCE_APEX_PX = (BOUNCE_VEL * BOUNCE_VEL) / (2 * GRAVITY_RISE); // ~180.32px (5.63 tiles)
+export const DERIVED_BOUNCE_APEX_PX = (BOUNCE_VEL * BOUNCE_VEL) / (2 * GRAVITY_RISE); // ~222.6px (6.96 tiles)
 export const DERIVED_BOUNCE_APEX_TILES = DERIVED_BOUNCE_APEX_PX / TILE_SIZE;
 export const DERIVED_FLAT_AIRTIME_S =
   Math.abs(JUMP_VEL) / GRAVITY_RISE + Math.sqrt((2 * DERIVED_JUMP_APEX_PX) / GRAVITY_FALL);

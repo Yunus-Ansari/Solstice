@@ -28,6 +28,12 @@ export type TileType =
   | 'AUDIO_RELIC'
   | 'SPAWN'
   | 'EXIT_PORTAL'
+  /** Explore only: a lever (press up), a lamp to light by walking past, a jar to break */
+  | 'LEVER'
+  | 'LAMP'
+  | 'JAR'
+  /** Explore only: a gate on the edge of a room, to a place that isn't built yet. Never opens */
+  | 'SEALED_GATE'
   | 'DOOR';
 
 export type GameMode =
@@ -133,6 +139,8 @@ export interface PlayerState {
   wallJumpDir: -1 | 0 | 1;
   phaseCooldownTimer: number;
   bounceCooldownTimer: number;
+  /** Rising from a flower's throw, which letting go of jump does not cut short */
+  thrown: boolean;
   dashAvailable: boolean;
   dashTimer: number;
   dashCooldownTimer: number;
@@ -154,6 +162,8 @@ export interface PlayerState {
   footstepTimer: number;
   wallSparkTimer: number;
   scarf: ScarfNode[];
+  /** 0 standing, 1 settled on a rest bench */
+  sitting?: number;
 }
 
 export type ParticleKind =
@@ -209,15 +219,6 @@ export interface ShardCoord {
   tile: 'SHARD_SOLAR' | 'SHARD_ECLIPSE' | 'SHARD_UNIVERSAL';
   collected: boolean;
   bobOffset: number;
-}
-
-export interface Afterimage {
-  x: number;
-  y: number;
-  facing: 1 | -1;
-  reality: Reality;
-  life: number;
-  maxLife: number;
 }
 
 export interface CrumbleBlockState {
