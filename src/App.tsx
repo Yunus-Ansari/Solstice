@@ -906,6 +906,13 @@ export default function App() {
     },
   });
 
+  const showTouchControls =
+    touchPref === 'on' || (touchPref === 'auto' && isTouchDevice && !gamepadConnected);
+  // Vertical mode has a text box in the control deck, so the picture stays clear
+  if (rendererRef.current) {
+    rendererRef.current.speechOutsidePicture = isPortraitMobile && showTouchControls;
+  }
+
   const inCanvasMode =
     mode === 'playing' || mode === 'testplay' || mode === 'paused' || mode === 'complete';
 
@@ -1234,7 +1241,7 @@ export default function App() {
 
       {snap &&
         (mode === 'playing' || mode === 'testplay') &&
-        (touchPref === 'on' || (touchPref === 'auto' && isTouchDevice && !gamepadConnected)) && (
+        showTouchControls && (
           <MobileControls
             reality={snap.reality}
             dashAvailable={snap.dashAvailable}
@@ -1259,6 +1266,7 @@ export default function App() {
                   }
                 : undefined
             }
+            speech={snap.speech}
             onInput={(partial) => inputRef.current?.setTouchInput(partial)}
           />
         )}

@@ -311,6 +311,8 @@ export interface GameSnapshot {
   hasNextLevel: boolean;
   fromEditor: boolean;
   world: WorldHud | null;
+  /** The character talking to the traveler right now */
+  speech: { name: string; line: string; chapter?: string } | null;
 }
 
 export interface PhysicsEvents {

@@ -15,7 +15,7 @@ import {
 } from '../storage/graphicsConfig';
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
-import { drawLevelNpcs } from './npcRenderer';
+import { drawLevelNpcs, type SpeechView } from './npcRenderer';
 import { drawAtmosphericProps } from './propsRenderer';
 import { getPalette, type RealityPalette } from './palettes';
 import { drawParallaxBackdrop } from './parallax';
@@ -40,6 +40,12 @@ export class SolsticeRenderer {
   private mobileFocusY = INTERNAL_HEIGHT / 2;
   private mobileLookAheadX = 0;
   private lastLevelId = '';
+  private canvasCssW = INTERNAL_WIDTH;
+  private canvasCssH = INTERNAL_HEIGHT;
+  /** What the player sees, before the camera is added */
+  private speechFrame: SpeechView | null = null;
+  /** Vertical mode shows character speech in the control deck instead of over the picture */
+  public speechOutsidePicture = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -96,6 +102,8 @@ export class SolsticeRenderer {
     if (!sim.shockwave.active) {
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width > 0) {
+        this.canvasCssW = rect.width;
+        this.canvasCssH = rect.height;
         const desiredScale = this.computeDesiredScale(rect.width);
         if (Math.abs(desiredScale - this.scale) > 0.12) {
           this.resize();
@@ -164,6 +172,22 @@ export class SolsticeRenderer {
       ctx.scale(zoom, zoom);
       ctx.translate(-clampedFocusX, -clampedFocusY);
     }
+
+    // On phones the picture is cropped to fill the screen, so work out what is really visible
+    const cover = Math.max(this.canvasCssW / INTERNAL_WIDTH, this.canvasCssH / INTERNAL_HEIGHT);
+    const cssPerUnit = cover * activeZoom;
+    const seenW = this.canvasCssW / cssPerUnit;
+    const seenH = this.canvasCssH / cssPerUnit;
+    this.speechFrame = this.speechOutsidePicture
+      ? null
+      : {
+          left: clampedFocusX - seenW / 2,
+          right: clampedFocusX + seenW / 2,
+          top: clampedFocusY - seenH / 2,
+          bottom: clampedFocusY + seenH / 2,
+          cssPerUnit,
+          hudPx: isPortraitViewport ? 0 : this.canvasCssW < 900 ? 38 : 60,
+        };
 
     const sw = sim.shockwave;
     if (sim.twoPlayerMode === 'versus' && sim.player2) {
@@ -435,7 +459,25 @@ export class SolsticeRenderer {
     });
 
     // Phase 1 Story Mode: friendly NPCs & non-blocking lore whispers (0 DB bytes)
-    drawLevelNpcs(ctx, level, sim.player.x, sim.player.y, reality, time);
+    const frame = this.speechFrame;
+    const camX = Math.round(sim.camera.x);
+    const camY = Math.round(sim.camera.y - GRID_Y_OFFSET);
+    drawLevelNpcs(
+      ctx,
+      level,
+      sim.player.x,
+      sim.player.y,
+      reality,
+      time,
+      frame && {
+        ...frame,
+        left: frame.left + camX,
+        right: frame.right + camX,
+        top: frame.top + camY,
+        bottom: frame.bottom + camY,
+      },
+      [sim.player, ...(sim.player2 ? [sim.player2] : []), ...sim.enemies]
+    );
 
     // Dash afterimage trail
     for (const a of sim.afterimages) {

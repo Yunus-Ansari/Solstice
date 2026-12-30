@@ -27,6 +27,54 @@ Questions to settle:
 1. Which pieces first: water, lanterns, enemies or the main character?
 2. Keep the current flat, dark look with more detail, or change the style?
 
+### Bosses that look good and run fast (raised 31 Dec 2026)
+
+The two bosses in the game now, the Eclipse Sovereign and the Tide Leviathan, look bad. They are
+simple shapes that the game redraws on every frame. New bosses must look good and must not slow the
+game down.
+
+- **Agree the look first:** show a picture of each boss, standing and attacking, before building the
+  fight. Nothing goes into the game until the look is approved.
+- **Separate moving parts:** body, head, arms and glow are detailed pieces drawn once and then
+  stamped each frame, so a boss can breathe, wind up and strike without being redrawn.
+- **Clear at a glance:** a strong outline, few colors, and every attack shown by a pose before it
+  lands. It must read on a small phone screen.
+- **Speed test:** measure the fight against the same room without the boss, and test on a real phone.
+  If it is slower, simplify before release.
+- **First one:** the Mirror Twin, then rework the two old bosses to the same standard.
+
+Questions to settle:
+
+1. Which boss, from any game, has the look you like most?
+
+### The story: full lore, told in fragments (raised 31 Dec 2026, to talk about next)
+
+**Decided:** players find the story in pieces, as in Hollow Knight, but there is a complete story
+behind the pieces. It must not feel cheap.
+
+How to build it:
+
+1. **Write the whole truth first**, in a private story document: what happened, in order, and why.
+2. **Give every boss and character a reason:** what they want, what they lost, and what they know or
+   get wrong.
+3. **Give each biome one chapter** of the past, shown by its ruins as well as its words.
+4. **Then break it into pieces:** a line of speech, a carved wall, a boss's place in the world.
+   Every piece must be true to the full story, and some only make sense later.
+5. **One clear goal from the start**, so nobody is lost, plus a short opening and more than one ending.
+
+What the game already says: there was once one sky and it broke in two; pilgrims crossed these lands;
+the labyrinth was built to separate dawn from dusk; the Eclipse Sovereign waits at the top.
+
+A first suggestion, not decided: the sky was broken on purpose, by someone trying to save it.
+Everything was split in two that day, including the traveler, and the Mirror Twin is the other half.
+Making the sky whole again would leave only one of them.
+
+Questions to settle:
+
+1. Who broke the sky, and were they wrong?
+2. Who is the traveler, and why does the lantern matter?
+3. What feeling should the ending leave: hopeful, sad, or the player's choice?
+
 ### A chair to rest on at the lanterns (raised 30 Dec 2026)
 
 Right now a rest lantern works just by touching it: hearts refill and it becomes the place you
@@ -76,7 +124,7 @@ characters live in it, each with their own small story.
 
 Questions to settle:
 
-1. What is the main story they all hint at? The Trials start it: the sky broke in two.
+1. What is the main story they all hint at? See "The story" above.
 2. How do you talk to them: walk close, as now, or press up like the chair?
 
 ### What to do with the 20 original levels
@@ -90,3 +138,7 @@ They stay as Trials for now. Decide later whether to keep, rework or fold them i
 - Co-op as Sun and Moon.
 - The 20 original levels stay as Trials, and the versus race uses them.
 - Bigger rooms in mixed sizes, with side paths and secrets. Built for the six Dawn Ruins rooms.
+- Phone joystick in place of the left and right buttons: floating in horizontal mode, fixed in
+  vertical mode. It aims the dash in eight directions and looks up and down. Built 30 Dec 2026.
+- Readable character speech, sized by the real screen. In vertical mode the words go in the space
+  between the hearts and the buttons. Built 30 Dec 2026.

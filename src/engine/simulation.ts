@@ -10,6 +10,7 @@ import {
   TILE_SIZE,
 } from './constants';
 import { createEnemiesFromLevel, resetEnemies, stepEnemies } from './enemies';
+import { findSpeaker, placeNpcs } from './speech';
 import { ParticleSystem } from './particles';
 import { createPlayerAt, findSpawnTile, stepPlayerPhysics, updateScarf } from './physics';
 import type {
@@ -1613,6 +1614,7 @@ export class GameSimulation {
   }
 
   public getSnapshot(): GameSnapshot {
+    const speaker = findSpeaker(placeNpcs(this.level, this.player.x, this.player.y))?.npc;
     return {
       mode: this.mode,
       levelId: this.level.id,
@@ -1692,6 +1694,7 @@ export class GameSimulation {
             shardsTotal: this.world.def.shardsTotal,
           }
         : null,
+      speech: speaker ? { name: speaker.name, line: speaker.line, chapter: speaker.chapter } : null,
     };
   }
 

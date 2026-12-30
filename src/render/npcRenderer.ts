@@ -1,21 +1,6 @@
-import { getNpcsForLevel, type StoryNpcDef } from '../data/storyNpcs';
-import { TILE_SIZE } from '../engine/constants';
+import type { StoryNpcDef } from '../data/storyNpcs';
+import { findSpeaker, paginateSpeech, placeNpcs, speechPageAt } from '../engine/speech';
 import type { LevelData, Reality } from '../engine/types';
-
-function findAnchorTile(
-  level: LevelData,
-  anchor: 'spawn' | 'checkpoint'
-): { col: number; row: number } | null {
-  const target = anchor === 'spawn' ? 'SPAWN' : 'CHECKPOINT';
-  for (let r = 0; r < level.rows; r++) {
-    for (let c = 0; c < level.cols; c++) {
-      if (level.tiles[r][c] === target) {
-        return { col: c, row: r };
-      }
-    }
-  }
-  return null;
-}
 
 function drawNpcBody(
   ctx: CanvasRenderingContext2D,
@@ -156,76 +141,121 @@ function drawNpcBody(
   ctx.restore();
 }
 
+/** The part of the world on screen, and how large one world pixel really appears there */
+export interface SpeechView {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  cssPerUnit: number;
+  /** Screen pixels at the top taken by the hearts and buttons */
+  hudPx: number;
+}
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const FONT = 'system-ui, -apple-system, sans-serif';
+let speaking: { npc: StoryNpcDef; since: number; seen: number } | null = null;
+
+/** Seconds since this character started talking; walking away and coming back starts over */
+function speakingFor(npc: StoryNpcDef, time: number): number {
+  if (!speaking || speaking.npc !== npc || time < speaking.seen || time - speaking.seen > 0.4) {
+    speaking = { npc, since: time, seen: time };
+  }
+  speaking.seen = time;
+  return time - speaking.since;
+}
+
 function drawSpeechWhisper(
   ctx: CanvasRenderingContext2D,
   npc: StoryNpcDef,
   x: number,
   y: number,
   alpha: number,
-  levelMaxWidth: number
+  time: number,
+  view: SpeechView,
+  keepClear: Box[]
 ): void {
-  if (alpha <= 0.02) return;
+  // Everything is sized in real screen pixels, so it reads the same on a phone and a monitor
+  const visibleCssW = (view.right - view.left) * view.cssPerUnit;
+  const px = 1 / view.cssPerUnit;
+  const size = (visibleCssW < 900 ? 14 : 16) * px;
+  const lineH = size * 1.32;
+  const pad = 12 * px;
+  const maxTextW = Math.min(270 * px * (size / (14 * px)), (view.right - view.left) * 0.62);
 
   ctx.save();
-  ctx.globalAlpha = alpha;
+  ctx.font = `600 ${size}px ${FONT}`;
+  const pages = paginateSpeech(npc.line, maxTextW, 3, (s) => ctx.measureText(s).width);
+  const page = speechPageAt(pages, speakingFor(npc, time));
+  const widest = Math.max(...pages.flat().map((l) => ctx.measureText(l).width));
+  const tallest = Math.max(...pages.map((p) => p.length));
 
-  const font = '600 11px system-ui, -apple-system, sans-serif';
-  ctx.font = font;
+  const labelSize = size * 0.8;
+  ctx.font = `700 ${labelSize}px monospace`;
+  const name = npc.name.toUpperCase();
+  const nameW = ctx.measureText(name).width + (pages.length > 1 ? pages.length * 9 * px + 10 * px : 0);
+  const boxW = Math.max(widest, nameW) + pad * 2;
+  const headerH = labelSize * (npc.chapter ? 2.7 : 1.4);
+  const boxH = pad * 1.6 + headerH + tallest * lineH;
 
-  // Wrap line to ~210px max width so it stays compact on mobile and desktop
-  const maxTextW = 200;
-  const words = npc.line.split(' ');
-  const lines: string[] = [];
-  let current = '';
-  for (const w of words) {
-    const test = current ? `${current} ${w}` : w;
-    if (ctx.measureText(test).width > maxTextW && current) {
-      lines.push(current);
-      current = w;
-    } else {
-      current = test;
-    }
-  }
-  if (current) lines.push(current);
+  const margin = 8 * px;
+  const left = Math.max(view.left + margin, Math.min(view.right - margin - boxW, x - boxW / 2));
+  const top = Math.max(view.top + (view.hudPx + 6) * px, y - 56 - boxH);
 
-  const boxW = Math.min(226, Math.max(120, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 24));
-  const headerH = npc.chapter ? 25 : 14;
-  const boxH = headerH + lines.length * 14 + 10;
-
-  // Clamp X inside world bounds so speech bubble never clips off the left/right wall
-  const rawLeft = x - boxW / 2;
-  const clampedLeft = Math.max(TILE_SIZE + 6, Math.min(levelMaxWidth - TILE_SIZE - boxW - 6, rawLeft));
-  const top = Math.max(10, y - 56 - boxH);
+  // Never hide the traveler or an enemy: go see-through while one is behind the words
+  const covers = keepClear.some(
+    (b) => b.x < left + boxW && b.x + b.w > left && b.y < top + boxH && b.y + b.h > top
+  );
+  ctx.globalAlpha = alpha * (covers ? 0.28 : 1);
 
   // Soft dark glass pill
   ctx.fillStyle = 'rgba(10, 14, 30, 0.88)';
   ctx.strokeStyle = 'rgba(56, 242, 230, 0.42)';
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.2 * px;
   ctx.beginPath();
-  ctx.roundRect(clampedLeft, top, boxW, boxH, 10);
+  ctx.roundRect(left, top, boxW, boxH, 11 * px);
   ctx.fill();
   ctx.stroke();
 
   ctx.textAlign = 'left';
-  let textY = top + 14;
-
+  ctx.textBaseline = 'alphabetic';
+  const textX = left + pad;
+  let textY = top + pad * 0.8 + labelSize;
   if (npc.chapter) {
-    ctx.font = '700 8.5px monospace';
     ctx.fillStyle = 'rgba(255, 209, 102, 0.85)';
-    ctx.fillText(npc.chapter, clampedLeft + 11, textY);
-    textY += 11;
+    ctx.fillText(npc.chapter, textX, textY);
+    textY += labelSize * 1.3;
+  }
+  ctx.fillStyle = '#38F2E6';
+  ctx.fillText(name, textX, textY);
+
+  if (pages.length > 1) {
+    pages.forEach((_, i) => {
+      ctx.fillStyle = i === page ? '#38F2E6' : 'rgba(255, 243, 214, 0.28)';
+      ctx.beginPath();
+      ctx.arc(
+        left + boxW - pad - (pages.length - 1 - i) * 9 * px - 2.5 * px,
+        textY - labelSize * 0.35,
+        2.5 * px,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    });
   }
 
-  ctx.font = '700 9.5px monospace';
-  ctx.fillStyle = '#38F2E6';
-  ctx.fillText(npc.name.toUpperCase(), clampedLeft + 11, textY);
-  textY += 14;
-
-  ctx.font = font;
-  ctx.fillStyle = 'rgba(255, 243, 214, 0.92)';
-  for (const line of lines) {
-    ctx.fillText(line, clampedLeft + 11, textY);
-    textY += 14;
+  ctx.font = `600 ${size}px ${FONT}`;
+  ctx.fillStyle = 'rgba(255, 243, 214, 0.95)';
+  textY += labelSize * 0.35;
+  for (const line of pages[page]) {
+    textY += lineH;
+    ctx.fillText(line, textX, textY);
   }
 
   ctx.restore();
@@ -237,35 +267,19 @@ export function drawLevelNpcs(
   playerX: number,
   playerY: number,
   reality: Reality,
-  time: number
+  time: number,
+  /** null when the words are shown outside the picture (vertical mode on phones) */
+  view: SpeechView | null,
+  keepClear: Box[]
 ): void {
-  const npcs = getNpcsForLevel(level.id);
-  if (npcs.length === 0) return;
+  const placed = placeNpcs(level, playerX, playerY);
+  for (const p of placed) drawNpcBody(ctx, p.npc, p.x, p.y, reality, time, p.near);
 
-  const worldWidth = level.cols * TILE_SIZE;
-  const whispers: Array<{ npc: StoryNpcDef; x: number; y: number; alpha: number }> = [];
-
-  for (const npc of npcs) {
-    const anchor = findAnchorTile(level, npc.anchor);
-    if (!anchor) continue;
-
-    // Anchor to floor of the tile row (bottom edge)
-    const rawX = (anchor.col + 0.5 + npc.offsetCols) * TILE_SIZE;
-    const x = Math.max(TILE_SIZE * 1.4, Math.min(worldWidth - TILE_SIZE * 1.4, rawX));
-    const y = (anchor.row + 1) * TILE_SIZE;
-
-    const dist = Math.hypot(playerX - x, playerY - (y - 16));
-    const nearRatio = dist < 135 ? 1 - dist / 135 : 0;
-
-    drawNpcBody(ctx, npc, x, y, reality, time, nearRatio);
-
-    if (nearRatio > 0.08) {
-      whispers.push({ npc, x, y, alpha: Math.min(1, nearRatio * 1.7) });
-    }
-  }
-
-  // Draw speech whispers on top of NPCs so nothing overlaps text
-  for (const w of whispers) {
-    drawSpeechWhisper(ctx, w.npc, w.x, w.y, w.alpha, worldWidth);
+  // Speech goes on top of every character so nothing overlaps the text
+  const speaker = view && findSpeaker(placed);
+  if (view && speaker) {
+    drawSpeechWhisper(
+      ctx, speaker.npc, speaker.x, speaker.y, Math.min(1, speaker.near * 1.7), time, view, keepClear
+    );
   }
 }

@@ -124,9 +124,20 @@ export class InputManager {
     this.onUserGesture?.();
     if (partial.moveX !== undefined) this.touchMoveX = partial.moveX;
     if (partial.moveY !== undefined) this.touchMoveY = partial.moveY;
-    if (partial.jumpHeld !== undefined) this.touchJumpHeld = partial.jumpHeld;
-    if (partial.dashHeld !== undefined) this.touchDashHeld = partial.dashHeld;
-    if (partial.shiftHeld !== undefined) this.touchShiftHeld = partial.shiftHeld;
+    // Queue presses like the keyboard does, so a tap shorter than one game step still counts
+    if (partial.jumpHeld !== undefined) {
+      if (this.enabled && partial.jumpHeld && !this.touchJumpHeld) this.jumpQueued = true;
+      if (this.enabled && !partial.jumpHeld && this.touchJumpHeld) this.jumpReleaseQueued = true;
+      this.touchJumpHeld = partial.jumpHeld;
+    }
+    if (partial.dashHeld !== undefined) {
+      if (this.enabled && partial.dashHeld && !this.touchDashHeld) this.dashQueued = true;
+      this.touchDashHeld = partial.dashHeld;
+    }
+    if (partial.shiftHeld !== undefined) {
+      if (this.enabled && partial.shiftHeld && !this.touchShiftHeld) this.shiftQueued = true;
+      this.touchShiftHeld = partial.shiftHeld;
+    }
   }
 
   public clearTouchInput(): void {
