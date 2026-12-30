@@ -240,6 +240,27 @@ export class AudioEngine {
     }, Math.round(fadeSec * 1000) + 150);
   }
 
+  /**
+   * Plays something every `every` seconds by the clock of the audio itself, a little ahead of
+   * time. A busy frame can't make it late, and while the audio is paused (the tab is hidden)
+   * nothing piles up to sound all at once afterwards.
+   */
+  private repeat(first: number, every: number, play: (t: number) => void): number {
+    let next = this.ctx!.currentTime + first;
+    const fill = () => {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      // After a long stall go on from here instead of catching up
+      if (next < now) next = now + 0.02;
+      while (next < now + 0.35) {
+        play(next);
+        next += every;
+      }
+    };
+    fill();
+    return window.setInterval(fill, 100);
+  }
+
   private startTrack(track: SoundscapeTrack): void {
     if (!this.ctx || !this.dryDest || !this.reverbNode) return;
     this.stopActiveTrack(0.85);
@@ -274,12 +295,11 @@ export class AudioEngine {
     };
 
     // 1. Evolving lush 4-chord ambient pad progression (each chord swells in & breathes out softly!)
-    const playChord = () => {
+    const playChord = (t: number) => {
       if (!this.ctx || !handle.alive) return;
       const chord = track.chordProgression[handle.chordIndex % track.chordProgression.length];
       handle.chordIndex = (handle.chordIndex + 1) % track.chordProgression.length;
 
-      const t = this.ctx.currentTime;
       const holdSec = track.chordHoldMs / 1000;
       const totalSec = holdSec + 2.6; // smooth crossfade overlap into next chord!
 
@@ -295,7 +315,7 @@ export class AudioEngine {
         const peak = (idx === 0 ? 0.24 : 0.145) / Math.sqrt(chord.length);
         voiceGain.gain.setValueAtTime(0.0001, t);
         voiceGain.gain.linearRampToValueAtTime(peak, t + holdSec * 0.34);
-        voiceGain.gain.setValueAtTime(peak * 0.92, t + holdSec * 0.72);
+        voiceGain.gain.linearRampToValueAtTime(peak * 0.92, t + holdSec * 0.72);
         voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + totalSec);
 
         // Soft stereo spread if supported
@@ -315,8 +335,7 @@ export class AudioEngine {
       });
     };
 
-    playChord();
-    handle.chordTimer = window.setInterval(playChord, track.chordHoldMs);
+    handle.chordTimer = this.repeat(0.02, track.chordHoldMs / 1000, playChord);
 
     // 2. Soft relaxing pink-noise bed (rain / ocean surf / gentle temple breeze)
     if (track.noiseKind && this.pinkNoiseBuffer) {
@@ -356,9 +375,8 @@ export class AudioEngine {
       const bassNotes = [73.42, 73.42, 58.27, 58.27, 49.0, 49.0, 55.0, 55.0]; // D2, Bb1, G1, A1
       const arpNotes = [293.66, 349.23, 440.0, 466.16, 440.0, 329.63, 293.66, 220.0];
       let step = 0;
-      const playBossBeat = () => {
+      const playBossBeat = (t: number) => {
         if (!this.ctx || !handle.alive || this.muted) return;
-        const t = this.ctx.currentTime;
 
         // Driving punchy bass pulse
         const bassOsc = this.ctx.createOscillator();
@@ -393,11 +411,10 @@ export class AudioEngine {
 
         step++;
       };
-      playBossBeat();
-      handle.melodyTimer = window.setInterval(playBossBeat, 227); // ~132 BPM driving pulse!
+      handle.melodyTimer = this.repeat(0.02, 0.227, playBossBeat); // ~132 BPM driving pulse!
     } else if (track.melodyNotes && track.melodyNotes.length > 0) {
       let lastNote = -1;
-      const playNote = () => {
+      const playNote = (t: number) => {
         if (!this.ctx || !handle.alive || this.muted) return;
         const notes = track.melodyNotes!;
         let idx = Math.floor(Math.random() * notes.length);
@@ -406,7 +423,6 @@ export class AudioEngine {
 
         const baseFreq = notes[idx];
         const freq = this.currentReality === 'eclipse' ? baseFreq * 0.5 : baseFreq;
-        const t = this.ctx.currentTime;
 
         const osc = this.ctx.createOscillator();
         const overtone = this.ctx.createOscillator();
@@ -437,8 +453,7 @@ export class AudioEngine {
         overtone.stop(t + 1.5);
       };
 
-      window.setTimeout(playNote, 700);
-      handle.melodyTimer = window.setInterval(playNote, track.melodyIntervalMs ?? 2600);
+      handle.melodyTimer = this.repeat(0.7, (track.melodyIntervalMs ?? 2600) / 1000, playNote);
     }
 
     this.activeTrack = handle;
