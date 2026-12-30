@@ -150,36 +150,21 @@ export class ParticleSystem {
   }
 
   /** Clay pieces, and the small lights that were sleeping inside */
-  public emitJarBreak(x: number, y: number, vx: number, reality: Reality): void {
-    for (let i = 0; i < 9; i++) {
+  /** The light that was kept inside goes free, and a little dust */
+  public emitSmash(x: number, y: number, reality: Reality): void {
+    for (let i = 0; i < 12; i++) {
+      const light = i < 7;
       this.push({
         x: x + (Math.random() - 0.5) * 14,
-        y: y - Math.random() * 12,
-        vx: vx * 0.35 + (Math.random() - 0.5) * 190,
-        vy: -60 - Math.random() * 150,
-        size: 2 + Math.random() * 3.2,
+        y: y - Math.random() * 6,
+        vx: (Math.random() - 0.5) * (light ? 46 : 120),
+        vy: light ? -34 - Math.random() * 56 : -10 - Math.random() * 40,
+        size: light ? 1.4 + Math.random() * 1.6 : 2.4 + Math.random() * 2.4,
         life: 0,
-        maxLife: 0.45 + Math.random() * 0.35,
-        color: i % 3 === 0 ? '#C98B62' : reality === 'solar' ? '#6E4034' : '#3B4A86',
-        alpha: 1,
-        gravity: 620,
-        kind: 'shatter',
-        rotation: Math.random() * 6,
-        vRot: (Math.random() - 0.5) * 16,
-      });
-    }
-    for (let i = 0; i < 7; i++) {
-      this.push({
-        x: x + (Math.random() - 0.5) * 12,
-        y: y - 6,
-        vx: (Math.random() - 0.5) * 50,
-        vy: -30 - Math.random() * 50,
-        size: 1.4 + Math.random() * 1.4,
-        life: 0,
-        maxLife: 0.9 + Math.random() * 0.7,
-        color: reality === 'solar' ? '#FFE3A0' : '#9FF7F0',
-        alpha: 0.95,
-        gravity: -26,
+        maxLife: light ? 1 + Math.random() * 0.8 : 0.35 + Math.random() * 0.25,
+        color: light ? (reality === 'solar' ? '#FFE3A0' : '#9FF7F0') : reality === 'solar' ? '#C9A48C' : '#8C9CD0',
+        alpha: light ? 0.95 : 0.5,
+        gravity: light ? -26 : 40,
         kind: 'dust',
         rotation: 0,
         vRot: 0,

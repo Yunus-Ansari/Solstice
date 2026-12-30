@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { GAMEPAD_DEADZONE } from '../engine/constants';
+import { activePad, buttonDown, menuButtons } from '../engine/gamepads';
 import { DEFAULT_GAMEPAD_MAPPING, type GamepadMapping } from '../storage/gamepadConfig';
 
 interface UseGamepadNavOptions {
@@ -7,6 +8,7 @@ interface UseGamepadNavOptions {
   mapping?: GamepadMapping;
   onBack?: () => void;
   onStart?: () => void;
+  onMap?: () => void;
 }
 
 function getActiveScope(): HTMLElement {
@@ -85,12 +87,15 @@ export function useGamepadNav({
   mapping = DEFAULT_GAMEPAD_MAPPING,
   onBack,
   onStart,
+  onMap,
 }: UseGamepadNavOptions): void {
   const onBackRef = useRef(onBack);
   const onStartRef = useRef(onStart);
+  const onMapRef = useRef(onMap);
   const mappingRef = useRef(mapping);
   onBackRef.current = onBack;
   onStartRef.current = onStart;
+  onMapRef.current = onMap;
   mappingRef.current = mapping;
 
   useEffect(() => {
@@ -106,6 +111,7 @@ export function useGamepadNav({
     let confirmWasHeld = true;
     let backWasHeld = true;
     let startWasHeld = true;
+    let mapWasHeld = true;
     const guardUntil = performance.now() + 240;
     let currentEl: HTMLElement | null = null;
     let lastTime = performance.now();
@@ -126,8 +132,7 @@ export function useGamepadNav({
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
-      const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = Array.from(pads).find((p) => p !== null && p.connected);
+      const pad = activePad();
 
       if (pad) {
         let dx = 0;
@@ -169,10 +174,11 @@ export function useGamepadNav({
         }
 
         const m = mappingRef.current;
-        const btnDown = (idx: number) =>
-          Boolean(pad.buttons[idx]?.pressed) || (pad.buttons[idx]?.value ?? 0) > 0.35;
-        const confirmHeld = m.jump.some(btnDown);
-        const backHeld = btnDown(1); // B / Circle
+        const btnDown = (idx: number) => buttonDown(pad, idx);
+        const menu = menuButtons(m);
+        const confirmHeld = menu.confirm.some(btnDown);
+        const backHeld = menu.back.some(btnDown);
+        const mapHeld = m.map.some(btnDown);
         const startHeld = m.pause.some(btnDown);
 
         const canTrigger = now >= guardUntil;
@@ -205,6 +211,11 @@ export function useGamepadNav({
           onStartRef.current?.();
         }
 
+        if (canTrigger && mapHeld && !mapWasHeld) {
+          onMapRef.current?.();
+        }
+
+        mapWasHeld = mapHeld;
         confirmWasHeld = confirmHeld;
         backWasHeld = backHeld;
         startWasHeld = startHeld;

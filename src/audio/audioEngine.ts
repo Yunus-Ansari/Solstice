@@ -1,4 +1,5 @@
 import type { Reality } from '../engine/types';
+import { isTv } from '../storage/tv';
 import { DEFAULT_TRACK_ID, getTrackById, type SoundscapeTrack } from './tracks';
 
 interface ActiveTrackHandle {
@@ -105,6 +106,7 @@ export class AudioEngine {
 
         // Use lightweight 1.0s mono impulse on mobile (3.6s stereo ConvolverNode crackles/stutters Android WebAudio!)
         const isMobileAudio =
+          isTv() ||
           window.innerWidth < 900 ||
           Boolean(window.matchMedia?.('(pointer: coarse)').matches);
         this.reverbNode = this.ctx.createConvolver();
@@ -656,6 +658,52 @@ export class AudioEngine {
   public playCrumble(): void {
     if (!this.ctx || !this.dryDest || this.muted) return;
     this.playNoiseBurst(0.14, 620, 180, 0.16);
+  }
+
+  /** One short ringing tone, the building block of clinks and bells */
+  private ping(freq: number, at: number, length: number, volume: number, type: OscillatorType = 'sine', echo = 0.3): void {
+    const osc = this.ctx!.createOscillator();
+    const g = this.ctx!.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(volume, at + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(g);
+    this.connectSfx(g, echo);
+    osc.start(at);
+    osc.stop(at + length + 0.02);
+  }
+
+  /** Something breaks: a crack, then its pieces landing one after another */
+  public playSmash(material: string): void {
+    if (!this.ctx || !this.dryDest || this.muted) return;
+    const [low, high, base, length] =
+      material === 'wood' ? [160, 900, 190, 0.07]
+      : material === 'glass' ? [1800, 5200, 2300, 0.2]
+      : material === 'crystal' ? [1200, 4200, 1500, 0.3]
+      : material === 'cap' ? [140, 700, 320, 0.12]
+      : [420, 2200, 820, 0.09];
+    this.playNoiseBurst(0.13, high, low, 0.2);
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 5; i++) {
+      const at = t + 0.01 + i * 0.055 + Math.random() * 0.04;
+      this.ping(base * (0.8 + Math.random() * 0.9), at, length, 0.075 / (1 + i * 0.4), material === 'wood' ? 'triangle' : 'sine', 0.2);
+    }
+  }
+
+  /** Bells and chimes, always in tune with each other */
+  public playRing(kind: 'bell' | 'chime', pitch: number, force: number): void {
+    if (!this.ctx || !this.dryDest || this.muted) return;
+    const scale = [293.66, 349.23, 440, 523.25, 587.33];
+    const at = Math.floor(pitch * scale.length) % scale.length;
+    const t = this.ctx.currentTime;
+    const v = 0.05 + force * 0.06;
+    if (kind === 'bell') {
+      [1, 2.4, 3.01, 4.5].forEach((m, i) => this.ping(scale[at] * m, t, 1.9 / (1 + i * 0.7), v / (1 + i * 1.1), 'sine', 0.6));
+    } else {
+      for (let i = 0; i < 4; i++) this.ping(scale[(at + i * 2) % 5] * (i > 1 ? 4 : 2), t + i * 0.07, 1.1, v * 0.6, 'sine', 0.6);
+    }
   }
 
   /** Radiant emerald chime when grabbing a Dash Refill Orb */

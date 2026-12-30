@@ -1,4 +1,5 @@
 import { GAMEPAD_DEADZONE } from './constants';
+import { activePad, realPads } from './gamepads';
 import {
   DEFAULT_GAMEPAD_CONFIG,
   detectGamepadFamily,
@@ -47,6 +48,8 @@ export class InputManager {
   private gpShiftWasHeld = false;
   private gpRestartWasHeld = false;
   private gpPauseWasHeld = false;
+  private gpMapWasHeld = false;
+  private mapQueued = false;
   public gamepadConnected = false;
   public gamepadName: string | null = null;
   public gamepadFamily: GamepadFamily = 'generic';
@@ -167,7 +170,7 @@ export class InputManager {
    */
   public syncHeldButtons(): void {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
-    const pad = Array.from(navigator.getGamepads()).find((p) => p !== null && p.connected);
+    const pad = activePad();
     if (!pad) {
       this.gpJumpWasHeld = false;
       this.gpDashWasHeld = false;
@@ -185,6 +188,14 @@ export class InputManager {
     this.gpShiftWasHeld = anyBound(m.shift);
     this.gpRestartWasHeld = anyBound(m.restart);
     this.gpPauseWasHeld = anyBound(m.pause);
+    this.gpMapWasHeld = anyBound(m.map);
+  }
+
+  /** True once for every press of the map button */
+  public takeMapPress(): boolean {
+    const pressed = this.mapQueued;
+    this.mapQueued = false;
+    return pressed;
   }
 
   public clearQueues(): void {
@@ -194,6 +205,7 @@ export class InputManager {
     this.shiftQueued = false;
     this.restartQueued = false;
     this.pauseQueued = false;
+    this.mapQueued = this.mapQueued && this.enabled;
     this.anyActionQueued = false;
   }
 
@@ -205,8 +217,7 @@ export class InputManager {
       this.onGamepadChange?.(false, 'generic', null);
       return;
     }
-    const pads = navigator.getGamepads();
-    const active = Array.from(pads).find((p) => p !== null && p.connected);
+    const active = activePad();
     const nextConnected = Boolean(active);
     const nextFamily = active ? detectGamepadFamily(active.id) : 'generic';
     const nextName = active ? this.formatGamepadName(active.id) : null;
@@ -233,7 +244,7 @@ export class InputManager {
   public rumble(weak = 0.28, strong = 0.16, durationMs = 65): void {
     if (!this.gamepadConfig.rumbleEnabled) return;
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
-    const pad = Array.from(navigator.getGamepads()).find((p) => p !== null && p.connected);
+    const pad = activePad();
     const actuator = (pad as (Gamepad & {
       vibrationActuator?: {
         playEffect?: (type: string, params: Record<string, number>) => Promise<unknown>;
@@ -341,8 +352,7 @@ export class InputManager {
       };
     }
 
-    const pads = navigator.getGamepads();
-    const pad = Array.from(pads).find((p) => p !== null && p.connected);
+    const pad = activePad();
     const prevConnected = this.gamepadConnected;
     const prevFamily = this.gamepadFamily;
     this.gamepadConnected = Boolean(pad);
@@ -396,6 +406,9 @@ export class InputManager {
     const shiftHeld = anyBound(m.shift);
     const restartHeld = anyBound(m.restart);
     const pauseHeld = anyBound(m.pause);
+    const mapHeld = anyBound(m.map);
+    if (this.enabled && mapHeld && !this.gpMapWasHeld) this.mapQueued = true;
+    this.gpMapWasHeld = mapHeld;
 
     const jumpPressed = jumpHeld && !this.gpJumpWasHeld;
     const jumpReleased = !jumpHeld && this.gpJumpWasHeld;
@@ -479,11 +492,7 @@ export class InputManager {
       dashHeld = this.keysHeld.has('KeyL') || this.keysHeld.has('Semicolon');
     } else {
       const targetSlot = source === 'pad0' ? 0 : 1;
-      const pads =
-        typeof navigator !== 'undefined' && navigator.getGamepads
-          ? Array.from(navigator.getGamepads()).filter((p) => p !== null && p.connected)
-          : [];
-      const pad = pads[targetSlot];
+      const pad = realPads()[targetSlot];
       if (pad) {
         const ax = pad.axes[0] ?? 0;
         const ay = pad.axes[1] ?? 0;

@@ -14,6 +14,7 @@ import { TwoPlayerSetupModal } from './components/TwoPlayerSetupModal';
 import { LevelComplete } from './components/LevelComplete';
 import { LevelEditor } from './components/LevelEditor';
 import { LevelSelect } from './components/LevelSelect';
+import { activePad, padTouched } from './engine/gamepads';
 import { MapScreen } from './components/MapScreen';
 import { MobileControls } from './components/MobileControls';
 import { PauseOverlay } from './components/PauseOverlay';
@@ -90,6 +91,7 @@ import {
   saveWorldProgress,
   unlockTrackForever,
 } from './storage/storage';
+import { isTv } from './storage/tv';
 
 export default function App() {
   const [mode, setMode] = useState<GameMode>('title');
@@ -109,7 +111,7 @@ export default function App() {
   );
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
     typeof window !== 'undefined'
-      ? Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+      ? !isTv() && Boolean(window.matchMedia?.('(pointer: coarse)').matches)
       : false
   );
   const [showSoundscapes, setShowSoundscapes] = useState(false);
@@ -148,6 +150,10 @@ export default function App() {
   const [showControllerSettings, setShowControllerSettings] = useState(false);
   const [isRemappingGamepad, setIsRemappingGamepad] = useState(false);
   const [gamepadConnected, setGamepadConnected] = useState(false);
+  /** Who is playing right now: the controller, or fingers and keys. The screen follows */
+  const [padInUse, setPadInUse] = useState(false);
+  const padInUseRef = useRef(false);
+  padInUseRef.current = padInUse;
   const [gamepadFamily, setGamepadFamily] = useState<GamepadFamily>('generic');
   const [gamepadConfig, setGamepadConfig] = useState<GamepadConfig>(() => loadGamepadConfig());
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
@@ -486,6 +492,11 @@ export default function App() {
           inputRef.current?.rumble(0.35, 0.22, 65);
         },
         onCrumble: () => audio.playCrumble(),
+        onSmash: (material) => {
+          audio.playSmash(material);
+          inputRef.current?.rumble(0.2, 0.3, 60);
+        },
+        onRing: (kind, pitch, force) => audio.playRing(kind, pitch, force),
         onOrbRefill: () => {
           audio.playOrbRefill();
           inputRef.current?.rumble(0.18, 0.06, 40);
@@ -609,6 +620,7 @@ export default function App() {
       gamepadConfig: loadGamepadConfig(),
       onGamepadChange: (connected, family) => {
         setGamepadConnected(connected);
+        setPadInUse(connected);
         setGamepadFamily(family);
         if (connected) {
           input.clearTouchInput();
@@ -625,7 +637,8 @@ export default function App() {
         const state = input.consumeTick();
         const state2 =
           sim.twoPlayerMode !== 'off' ? input.consumeTickP2() : undefined;
-        sim.gamepadConnected = input.gamepadConnected;
+        sim.gamepadConnected = padInUseRef.current;
+        if (input.takeMapPress()) mapButtonRef.current();
         sim.step(state, dt, state2);
       },
       (_alpha, fps) => {
@@ -842,6 +855,31 @@ export default function App() {
     sim.pause();
   }, []);
 
+  const mapButtonRef = useRef(() => {});
+  mapButtonRef.current = () => (simRef.current?.world ? handleOpenMap() : handleRestart());
+
+  // Touching the screen brings the touch buttons back, using the controller puts them away
+  useEffect(() => {
+    if (!gamepadConnected) return;
+    const timer = window.setInterval(() => {
+      const pad = activePad();
+      if (!padInUseRef.current && pad && padTouched(pad)) {
+        inputRef.current?.clearTouchInput();
+        setPadInUse(true);
+      }
+    }, 80);
+    const onTouch = (e: PointerEvent) => e.pointerType === 'touch' && setPadInUse(false);
+    // Android also reports controller buttons as keys, so there only a touch counts
+    const onKey = () => !/Android/i.test(navigator.userAgent) && setPadInUse(false);
+    window.addEventListener('pointerdown', onTouch, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pointerdown', onTouch, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [gamepadConnected]);
+
   const handleCloseMap = useCallback(() => {
     setMapFrom(null);
     if (mapFrom === 'playing') handleResume();
@@ -902,46 +940,78 @@ export default function App() {
   const isInActiveGameplay =
     (mode === 'playing' || mode === 'testplay') && !anyModalOpen;
 
+  /** One step back; false when there is nowhere to go */
+  const goBack = (): boolean => {
+    if (availableUpdate) {
+      setAvailableUpdate(null);
+    } else if (showControllerSettings) {
+      setShowControllerSettings(false);
+    } else if (showDownload) {
+      setShowDownload(false);
+    } else if (showAchievements) {
+      setShowAchievements(false);
+    } else if (showLeaderboard) {
+      setShowLeaderboard(false);
+    } else if (showAccount) {
+      setShowAccount(false);
+    } else if (showStyles) {
+      setShowStyles(false);
+    } else if (showSoundscapes) {
+      setShowSoundscapes(false);
+    } else if (twoPlayerSetupMode) {
+      setTwoPlayerSetupMode(null);
+    } else if (mapFrom) {
+      handleCloseMap();
+    } else if (mode === 'paused') {
+      handleResume();
+    } else if (mode === 'select' || mode === 'editor') {
+      handleMainMenu();
+    } else {
+      return false;
+    }
+    return true;
+  };
+
+  // The Back button or gesture of an Android phone or TV (MainActivity asks here first)
+  const systemBackRef = useRef<() => boolean>(() => false);
+  systemBackRef.current = () => {
+    if (goBack()) return true;
+    if (mode === 'title') return false;
+    if (mode === 'complete') handleMainMenu();
+    else handlePause();
+    return true;
+  };
+  useEffect(() => {
+    const w = window as unknown as { solsticeBack?: () => boolean };
+    w.solsticeBack = () => systemBackRef.current();
+    return () => {
+      delete w.solsticeBack;
+    };
+  }, []);
+
   useGamepadNav({
     enabled: !isInActiveGameplay && !isRemappingGamepad,
     mapping: gamepadConfig.mapping,
-    onBack: () => {
-      if (availableUpdate) {
-        setAvailableUpdate(null);
-      } else if (showControllerSettings) {
-        setShowControllerSettings(false);
-      } else if (showDownload) {
-        setShowDownload(false);
-      } else if (showAchievements) {
-        setShowAchievements(false);
-      } else if (showLeaderboard) {
-        setShowLeaderboard(false);
-      } else if (showAccount) {
-        setShowAccount(false);
-      } else if (showStyles) {
-        setShowStyles(false);
-      } else if (showSoundscapes) {
-        setShowSoundscapes(false);
-      } else if (mapFrom) {
-        handleCloseMap();
-      } else if (mode === 'paused') {
-        handleResume();
-      } else if (mode === 'select' || mode === 'editor') {
-        handleMainMenu();
-      }
+    onBack: goBack,
+    onMap: () => {
+      if (mapFrom) handleCloseMap();
     },
     onStart: () => {
-      if (mode === 'paused' && !anyModalOpen) {
+      if (mapFrom) {
+        handleCloseMap();
+      } else if (mode === 'paused' && !anyModalOpen) {
         handleResume();
       }
     },
   });
 
   const showTouchControls =
-    touchPref === 'on' || (touchPref === 'auto' && isTouchDevice && !gamepadConnected);
+    touchPref === 'on' || (touchPref === 'auto' && isTouchDevice && !padInUse);
+  // Held upright, hearts and menu buttons live in the deck, so it stays while a controller plays
+  const showDeck = showTouchControls || (isPortraitMobile && isTouchDevice);
   // Vertical mode has a text box in the control deck, so the picture stays clear
   if (rendererRef.current) {
-    rendererRef.current.speechOutsidePicture = isPortraitMobile && showTouchControls;
+    rendererRef.current.speechOutsidePicture = isPortraitMobile && showDeck;
   }
 
   const inCanvasMode =
@@ -1024,7 +1094,7 @@ export default function App() {
               snap={snap}
               isFullscreen={isFullscreen}
               isTouchDevice={isTouchDevice}
-              gamepadConnected={gamepadConnected}
+              gamepadConnected={padInUse}
               gamepadFamily={gamepadFamily}
               gamepadConfig={gamepadConfig}
               onRestart={handleRestart}
@@ -1284,8 +1354,9 @@ export default function App() {
 
       {snap &&
         (mode === 'playing' || mode === 'testplay') &&
-        showTouchControls && (
+        showDeck && (
           <MobileControls
+            padInUse={!showTouchControls}
             reality={snap.reality}
             dashAvailable={snap.dashAvailable}
             layout={isPortraitMobile ? 'handheld' : 'overlay'}

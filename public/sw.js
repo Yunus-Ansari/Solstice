@@ -1,4 +1,4 @@
-const CACHE_NAME = 'solstice-v2';
+const CACHE_NAME = 'solstice-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -20,6 +20,21 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  // The page itself comes fresh, so a new version shows at once; the copy is for being offline
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put('/', copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match('/'))
+    );
+    return;
+  }
   event.respondWith(
     caches.match(req).then((cached) => {
       const fetchPromise = fetch(req)

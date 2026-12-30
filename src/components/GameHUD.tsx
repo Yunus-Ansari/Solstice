@@ -23,6 +23,7 @@ import {
   type GamepadConfig,
   type GamepadFamily,
 } from '../storage/gamepadConfig';
+import { isTv } from '../storage/tv';
 import { formatTimeMs } from '../storage/storage';
 import { Hearts } from './Hearts';
 
@@ -59,15 +60,19 @@ export function GameHUD({
   onReturnToEditor,
 }: GameHUDProps) {
   const isSolar = snap.reality === 'solar';
-  const showPad = Boolean(gamepadConnected || snap.gamepadConnected);
+  const showPad = Boolean(gamepadConnected);
   const jumpLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.jump, gamepadFamily, 1) : 'A';
   const shiftLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.shift, gamepadFamily, 2) : 'B / RB';
   const dashLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.dash, gamepadFamily, 2) : 'LB / LT';
   const retryLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.restart, gamepadFamily, 1) : 'Y';
+  const mapLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.map, gamepadFamily, 1) : 'Select';
   const pauseLbl = gamepadConfig ? formatActionLabel(gamepadConfig.mapping.pause, gamepadFamily, 1) : 'Start';
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-1.5 sm:p-4">
+    // Many TVs cut off the outer edge of the picture
+    <div
+      className={`pointer-events-none absolute inset-0 z-10 flex flex-col justify-between ${isTv() ? 'px-12 py-7' : 'p-1.5 sm:p-4'}`}
+    >
       {/* Top Bar + Sleek Docked World Progress Bar (ultra-compact single row on mobile!) */}
       <div className="flex flex-col gap-1 sm:gap-2">
         <div className="flex items-center justify-between gap-1.5 sm:items-start sm:gap-3">
@@ -348,6 +353,14 @@ export function GameHUD({
               </kbd>
               {snap.world ? 'Rest point' : 'Retry'}
             </span>
+            {onOpenMap && (
+              <span className="text-[#F6CE8A]">
+                <kbd className="mr-1 rounded border border-[#F6CE8A]/40 bg-[#F6CE8A]/15 px-1.5 py-0.5 text-[9px] text-[#F6CE8A]">
+                  {mapLbl}
+                </kbd>
+                Map
+              </span>
+            )}
             <span className="text-[#C4B5FD]">
               <kbd className="mr-1 rounded border border-[#C4B5FD]/40 bg-[#C4B5FD]/15 px-1.5 py-0.5 text-[9px] text-[#C4B5FD]">
                 {pauseLbl}

@@ -1,11 +1,13 @@
 export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
 
-export type GamepadAction = 'jump' | 'shift' | 'dash' | 'restart' | 'pause';
+export type GamepadAction = 'jump' | 'shift' | 'dash' | 'map' | 'restart' | 'pause';
 
 export interface GamepadMapping {
   jump: number[];
   shift: number[];
   dash: number[];
+  /** Opens the map in Explore; in a Trial it starts over */
+  map: number[];
   restart: number[];
   pause: number[];
 }
@@ -21,7 +23,8 @@ export const DEFAULT_GAMEPAD_MAPPING: GamepadMapping = {
   jump: [0], // A / Cross
   shift: [1, 2, 5, 7], // B / X / RB / RT
   dash: [4, 6], // LB / LT
-  restart: [3, 8], // Y / Select
+  map: [8], // View / Share / Select
+  restart: [3], // Y / Triangle
   pause: [9], // Start / Options
 };
 
@@ -30,6 +33,7 @@ export const DEFAULT_GAMEPAD_CONFIG: GamepadConfig = {
     jump: [...DEFAULT_GAMEPAD_MAPPING.jump],
     shift: [...DEFAULT_GAMEPAD_MAPPING.shift],
     dash: [...DEFAULT_GAMEPAD_MAPPING.dash],
+    map: [...DEFAULT_GAMEPAD_MAPPING.map],
     restart: [...DEFAULT_GAMEPAD_MAPPING.restart],
     pause: [...DEFAULT_GAMEPAD_MAPPING.pause],
   },
@@ -161,8 +165,13 @@ export function loadGamepadConfig(): GamepadConfig {
       Array.isArray(val) && val.every((n) => typeof n === 'number' && n >= 0 && n <= 20)
         ? val
         : [...fallback];
+    // Before there was a map, Select also meant retry
+    if (m.map === undefined && Array.isArray(m.restart) && m.restart.length > 1) m.restart = m.restart.filter((b) => b !== 8);
+    // Somebody may have given Select to another action already
+    const taken = (['jump', 'shift', 'dash', 'restart', 'pause'] as const).some((k) => Array.isArray(m[k]) && m[k].includes(8));
     return {
       mapping: {
+        map: norm(m.map, taken ? [] : DEFAULT_GAMEPAD_MAPPING.map),
         jump: norm(m.jump, DEFAULT_GAMEPAD_MAPPING.jump),
         shift: norm(m.shift, DEFAULT_GAMEPAD_MAPPING.shift),
         dash: norm(m.dash, DEFAULT_GAMEPAD_MAPPING.dash),
@@ -174,6 +183,21 @@ export function loadGamepadConfig(): GamepadConfig {
   } catch {
     return DEFAULT_GAMEPAD_CONFIG;
   }
+}
+
+/**
+ * Gives a button to an action. Whatever had that button before gives it up; if that leaves it with
+ * nothing, it takes over the buttons this action had, so nothing can end up without a button.
+ */
+export function rebind(mapping: GamepadMapping, action: GamepadAction, button: number): GamepadMapping {
+  const next = { ...mapping, [action]: [button] };
+  for (const other of Object.keys(mapping) as GamepadAction[]) {
+    if (other === action || !mapping[other].includes(button)) continue;
+    const left = mapping[other].filter((b) => b !== button);
+    const given = mapping[action].filter((b) => b !== button);
+    next[other] = left.length > 0 ? left : given;
+  }
+  return next;
 }
 
 export function saveGamepadConfig(cfg: GamepadConfig): void {

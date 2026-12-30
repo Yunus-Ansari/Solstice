@@ -174,6 +174,18 @@ Questions to settle:
 1. What is the main story they all hint at? See "The story" above.
 2. How do you talk to them: walk close, as now, or press up like the bench?
 
+### Playing on a TV with only its remote (raised 31 Dec 2026)
+
+The app shows on the home screen of an Android TV and plays with a game controller. The remote comes later.
+
+- A remote has arrows, OK and Back, so jump, shift and dash need a layout that works with so few buttons.
+- Menus would work with it first; whole rooms may be too hard without a controller.
+
+### More things that react (raised 31 Dec 2026)
+
+Fourteen kinds of props are in the game (see Decided). Ideas for later: ropes to cut, water wheels to turn,
+bells that open something when rung in the right order, and people who react when you break their pots.
+
 ### What to do with the 20 original levels
 
 They stay as Trials for now. Decide later whether to keep, rework or fold them into the world.
@@ -229,6 +241,18 @@ They stay as Trials for now. Decide later whether to keep, rework or fold them i
 - Things that answer to you: lamps you light by walking past, jars that break when you dash or land on them,
   grass that bends, birds that fly away (moths of light in the Moon), and caves that are dark except around
   your lantern and the lamps. Low graphics leaves out the grass and birds. Built 30 Dec 2026.
+- More to break, everywhere in Explore: pots, vases, stacks, crates, barrels, mirrors, crystals, glowing
+  mushrooms, glass lamps, and things that hang from the ceiling. Dash through them, land on them, or jump up
+  into the hanging ones. They burst into curved pieces that fly, bounce and come to rest, and clay, wood and
+  glass each have their own sound. Bells and chimes swing and ring. No loss of speed was measured at phone
+  size. Built 31 Dec 2026; the look is waiting for a yes.
+- Controller: every button can be changed and each button does one thing. The map has a button (View/Select).
+  Using the controller puts the phone's touch buttons away, touching the screen brings them back, and the
+  screen stays on. Android's Back closes what is open or pauses. Built 31 Dec 2026; not yet tried with a real one.
+- Android TV: on the home screen of the TV with its own banner, played with a controller, no touch buttons,
+  and room left at the edges of the picture. Built 31 Dec 2026; not yet tried on a real TV.
+- New app icon for phone, TV, computer and browser: the pilgrim's round hood and golden scarf in front of a
+  sky that is half sun, half eclipse (`world/app-icon.png`). Built 31 Dec 2026.
 - Real swimming: strokes and kicks, the body tips the way it swims, down dives, up rises to the surface, and a
   jump leaps out. The lake in The Hollow Gate has a way under the wall. Built 30 Dec 2026.
 - Rock that a dash can break looks like cracked stone with light behind it. Built 30 Dec 2026.

@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, RotateCcw, Vibrate, X } from 'lucide-react';
+import { buttonDown, realPads } from '../engine/gamepads';
 import {
   DEFAULT_GAMEPAD_CONFIG,
   formatActionLabel,
   getGamepadFamilyLabel,
+  rebind,
   type GamepadAction,
   type GamepadConfig,
   type GamepadFamily,
@@ -22,7 +24,8 @@ const ACTION_ROWS: Array<{ key: GamepadAction; label: string; desc: string; acce
   { key: 'jump', label: 'Jump / Confirm', desc: 'Variable jump, water breach & menu select', accent: '#FFD166' },
   { key: 'shift', label: 'Phase Shift', desc: 'Swap Solar & Eclipse realities', accent: '#38F2E6' },
   { key: 'dash', label: 'Air Dash', desc: '8-direction burst dash', accent: '#34D399' },
-  { key: 'restart', label: 'Instant Retry', desc: 'Restart current level immediately', accent: '#F472B6' },
+  { key: 'map', label: 'Map', desc: 'Open the map in Explore (starts over in a Trial)', accent: '#F6CE8A' },
+  { key: 'restart', label: 'Instant Retry', desc: 'Start over, or back to your rest point', accent: '#F472B6' },
   { key: 'pause', label: 'Pause / Menu', desc: 'Open or close the pause menu', accent: '#C4B5FD' },
 ];
 
@@ -55,47 +58,42 @@ export function ControllerSettingsModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [listeningAction, onClose]);
 
-  // Capture next button press on connected gamepad when remapping
+  // Give the next button that is pressed to the chosen action
+  const latest = useRef({ config, onChange });
+  latest.current = { config, onChange };
   useEffect(() => {
     if (!listeningAction) return;
-
     let rafId = 0;
-    const prevHeld = new Set<number>();
+    // The button that chose the row is still down: it counts only after it has been let go
+    const held = new Set<string>();
+    for (const pad of realPads()) pad.buttons.forEach((_, i) => buttonDown(pad, i, 0.5) && held.add(`${pad.index}:${i}`));
+    const giveUpAt = performance.now() + 8000;
 
     const poll = () => {
-      const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
-      const pad = Array.from(pads).find((p) => p !== null && p.connected);
-      if (pad) {
+      for (const pad of realPads()) {
         for (let i = 0; i < pad.buttons.length; i++) {
-          const pressed = Boolean(pad.buttons[i]?.pressed) || (pad.buttons[i]?.value ?? 0) > 0.65;
-          if (pressed && !prevHeld.has(i)) {
-            onChange({
-              ...config,
-              mapping: {
-                ...config.mapping,
-                [listeningAction]: [i],
-              },
-            });
-            setListeningAction(null);
-            return;
+          const key = `${pad.index}:${i}`;
+          if (!buttonDown(pad, i, 0.5)) {
+            held.delete(key);
+            continue;
           }
-          if (pressed) prevHeld.add(i);
-          else prevHeld.delete(i);
+          // The D-pad always walks
+          if (held.has(key) || (i >= 12 && i <= 15) || i > 20) continue;
+          const now = latest.current;
+          now.onChange({ ...now.config, mapping: rebind(now.config.mapping, listeningAction, i) });
+          setListeningAction(null);
+          return;
         }
+      }
+      if (performance.now() > giveUpAt) {
+        setListeningAction(null);
+        return;
       }
       rafId = requestAnimationFrame(poll);
     };
-
-    // Wait briefly so the button that started remap doesn't instantly re-bind
-    const timeoutId = window.setTimeout(() => {
-      rafId = requestAnimationFrame(poll);
-    }, 220);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      cancelAnimationFrame(rafId);
-    };
-  }, [listeningAction, config, onChange]);
+    rafId = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(rafId);
+  }, [listeningAction]);
 
   const handleReset = () => {
     setListeningAction(null);
@@ -104,6 +102,7 @@ export function ControllerSettingsModal({
         jump: [...DEFAULT_GAMEPAD_CONFIG.mapping.jump],
         shift: [...DEFAULT_GAMEPAD_CONFIG.mapping.shift],
         dash: [...DEFAULT_GAMEPAD_CONFIG.mapping.dash],
+        map: [...DEFAULT_GAMEPAD_CONFIG.mapping.map],
         restart: [...DEFAULT_GAMEPAD_CONFIG.mapping.restart],
         pause: [...DEFAULT_GAMEPAD_CONFIG.mapping.pause],
       },
@@ -176,7 +175,7 @@ export function ControllerSettingsModal({
                       : 'border-white/18 bg-[#070A16] text-[#FFF3D6] hover:border-[#38F2E6]/60 hover:text-[#38F2E6]'
                   }`}
                 >
-                  {isListening ? 'Press button...' : boundText}
+                  {isListening ? 'Press a button' : boundText}
                 </button>
               </div>
             );

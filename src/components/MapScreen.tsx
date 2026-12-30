@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { LocateFixed, Minus, Plus, X } from 'lucide-react';
 import { TILE_SIZE } from '../engine/constants';
+import { activePad } from '../engine/gamepads';
 import type { GameSimulation } from '../engine/simulation';
 import { buildWorldMap, MAP_PLACES } from '../engine/worldMap';
 import { drawBenchIcon, drawGateIcon, drawMap, drawYouIcon, fitView, mapBounds, type MapView } from '../render/mapRenderer';
@@ -82,6 +83,15 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
         const k = Math.max(0, Math.min(1, (t - 0.15 - i++ * 0.12) / INK_TIME));
         fresh.set(id, k);
         if (k === 1) seen.add(id);
+      }
+      // The right stick moves the page, the triggers bring it nearer or farther
+      const pad = activePad();
+      if (pad) {
+        const push = (i: number) => (Math.abs(pad.axes[i] ?? 0) > 0.25 ? (pad.axes[i] ?? 0) : 0);
+        const nearer = (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+        if (push(2) || push(3) || Math.abs(nearer) > 0.1) {
+          changeRef.current(-push(2) * 620 * dt, -push(3) * 620 * dt, Math.exp(nearer * 1.8 * dt));
+        }
       }
       const v = view.current!;
       const to = goal.current!;

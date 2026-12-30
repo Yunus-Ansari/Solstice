@@ -22,6 +22,7 @@ import { getPalette, type RealityPalette } from './palettes';
 import { drawTiles } from './tileRenderer';
 import { drawBackdropStill, drawPictureBackdrop, lookOf } from './biomes';
 import { drawDarkness, type Light } from './darknessRenderer';
+import { drawBreakables } from './breakablesRenderer';
 import { drawFixtures } from './fixturesRenderer';
 import { drawLife } from './lifeRenderer';
 import { drawWaterFront, type WaterView } from './waterRenderer';
@@ -501,6 +502,7 @@ export class SolsticeRenderer {
     if (world) {
       const lively = GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity > 0;
       if (lively) drawLife(ctx, level, look.stone, look.tones[reality], reality, time, view, people);
+      drawBreakables(ctx, level, sim.props, reality, time, view, (key) => sim.crumbleMap.has(key));
       drawFixtures(ctx, level, {
         reality,
         time,
@@ -1092,7 +1094,7 @@ export class SolsticeRenderer {
         const x = (c + 0.5) * 32;
         const y = (r + 0.5) * 32;
         if (t === 'SOLAR_SPIKE' || t === 'ECLIPSE_SPIKE') add(x, y + 8, 58, 0.6);
-        else if (t === 'LAMP' || t === 'JAR') add(x, y, 40, 0.4);
+        else if (t === 'LAMP') add(x, y, 40, 0.4);
         else if (t === 'LOCKED_GATE' || t === 'SEALED_GATE' || t === 'BREAKABLE_WALL') add(x, y, 58, 0.42);
         else if (t === 'THERMAL_UPDRAFT') add(x, y, 56, 0.3);
         else if (t === 'SOLAR_SOLID' || t === 'ECLIPSE_SOLID' || t === 'CRUMBLE_BLOCK') add(x, y, 44, 0.4);

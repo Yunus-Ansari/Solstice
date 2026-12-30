@@ -1,7 +1,7 @@
 import { TILE_SIZE } from '../engine/constants';
 import type { CrumbleBlockState, LevelData, Reality, TileType } from '../engine/types';
 
-/** Things in the rooms that answer to the pilgrim: gates, levers, lamps and jars. */
+/** Things in the rooms that answer to the pilgrim: gates, levers and lamps. */
 
 type Ctx = CanvasRenderingContext2D;
 const T = TILE_SIZE;
@@ -10,11 +10,11 @@ const TAU = Math.PI * 2;
 const LOOK = {
   solar: {
     iron: '#1C1118', ironMid: '#3A2530', ironLit: '#C08E58', lit: '#FFDCA4', glow: '255,178,84', core: '#FFF4D2',
-    stone: '#4B2C36', stoneDeep: '#1E1119', stoneLit: '#A8785A', clay: ['#B8775A', '#5A2F30'], band: '#F0C98A',
+    stone: '#4B2C36', stoneDeep: '#1E1119', stoneLit: '#A8785A',
   },
   eclipse: {
     iron: '#070A20', ironMid: '#1B2450', ironLit: '#7C94D8', lit: '#D3E4FF', glow: '88,236,228', core: '#EFFFFD',
-    stone: '#22305F', stoneDeep: '#080C26', stoneLit: '#6C82C4', clay: ['#6A7EC4', '#1F2A5E'], band: '#A9C6FF',
+    stone: '#22305F', stoneDeep: '#080C26', stoneLit: '#6C82C4',
   },
 };
 type Look = (typeof LOOK)['solar'];
@@ -365,65 +365,6 @@ function drawLamp(ctx: Ctx, look: Look, reality: Reality, lit: boolean, time: nu
   ctx.stroke();
 }
 
-function drawJar(ctx: Ctx, look: Look, seed: number, time: number): void {
-  const tall = seed > 0.62;
-  const h = tall ? 25 : 18 + seed * 5;
-  const w = tall ? 7.4 : 9.6;
-  const clay = ctx.createLinearGradient(-w, 0, w, 0);
-  clay.addColorStop(0, look.clay[1]);
-  clay.addColorStop(0.36, look.clay[0]);
-  clay.addColorStop(1, look.clay[1]);
-  const body = () => {
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.42, 0);
-    ctx.bezierCurveTo(-w * 1.15, -h * 0.28, -w * 1.12, -h * 0.66, -w * 0.42, -h * 0.82);
-    ctx.lineTo(-w * 0.4, -h * 0.93);
-    ctx.lineTo(w * 0.4, -h * 0.93);
-    ctx.lineTo(w * 0.42, -h * 0.82);
-    ctx.bezierCurveTo(w * 1.12, -h * 0.66, w * 1.15, -h * 0.28, w * 0.42, 0);
-    ctx.closePath();
-  };
-  body();
-  ctx.fillStyle = clay;
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  ctx.strokeStyle = look.band;
-  ctx.globalAlpha = 0.6;
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(-w, -h * 0.62);
-  ctx.quadraticCurveTo(0, -h * 0.57, w, -h * 0.62);
-  ctx.moveTo(-w, -h * 0.34);
-  ctx.quadraticCurveTo(0, -h * 0.29, w, -h * 0.34);
-  for (let x = -w; x < w; x += 4) {
-    ctx.moveTo(x, -h * 0.36);
-    ctx.lineTo(x + 2, -h * 0.54);
-    ctx.lineTo(x + 4, -h * 0.36);
-  }
-  ctx.stroke();
-  ctx.restore();
-  if (tall) {
-    ctx.strokeStyle = look.clay[1];
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.4, -h * 0.86);
-    ctx.quadraticCurveTo(-w * 1.3, -h * 0.86, -w * 0.86, -h * 0.58);
-    ctx.moveTo(w * 0.4, -h * 0.86);
-    ctx.quadraticCurveTo(w * 1.3, -h * 0.86, w * 0.86, -h * 0.58);
-    ctx.stroke();
-  }
-  ctx.fillStyle = look.clay[1];
-  ctx.beginPath();
-  ctx.ellipse(0, -h * 0.94, w * 0.56, 1.9, 0, 0, TAU);
-  ctx.fill();
-  // Something glimmers inside
-  ctx.fillStyle = `rgba(${look.glow},${0.4 + Math.sin(time * 2 + seed * 20) * 0.25})`;
-  ctx.beginPath();
-  ctx.ellipse(0, -h * 0.94, w * 0.36, 1.1, 0, 0, TAU);
-  ctx.fill();
-}
-
 export function drawFixtures(
   ctx: Ctx,
   level: LevelData,
@@ -447,18 +388,14 @@ export function drawFixtures(
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
-      if (tile !== 'LEVER' && tile !== 'LAMP' && tile !== 'JAR') continue;
-      if (tile === 'JAR' && opts.broken.has(`${c},${r}`)) continue;
+      if (tile !== 'LEVER' && tile !== 'LAMP') continue;
       ctx.save();
       ctx.translate((c + 0.5) * T, (r + 1) * T);
       if (tile === 'LEVER') {
         const t = Math.min(1, Math.max(0, (time - opts.leverAt) / 0.32));
         drawLever(ctx, look, opts.leverPulled ? 1 - (1 - t) ** 3 : 0, time);
-      } else if (tile === 'LAMP') {
-        drawLamp(ctx, look, reality, opts.lamps.includes(`${level.id}:${c},${r}`), time, hash(c, r, 1));
       } else {
-        ctx.translate((hash(c, r, 2) - 0.5) * 8, 0);
-        drawJar(ctx, look, hash(c, r, 3), time);
+        drawLamp(ctx, look, reality, opts.lamps.includes(`${level.id}:${c},${r}`), time, hash(c, r, 1));
       }
       ctx.restore();
     }

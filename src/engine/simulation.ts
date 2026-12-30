@@ -1,3 +1,4 @@
+import { MATERIAL, PropWorld, type Material } from './props';
 import { createCamera, snapCameraToPlayer, updateCamera, type CameraState } from './camera';
 import {
   BLOOM_SPRING_TIME,
@@ -83,6 +84,10 @@ export interface SoundHooks {
   onLand?: (impact: number) => void;
   onBounce?: () => void;
   onCrumble?: () => void;
+  /** Something breakable broke */
+  onSmash?: (material: Material) => void;
+  /** A bell or a chime was touched; pitch 0 to 1 */
+  onRing?: (kind: 'bell' | 'chime', pitch: number, force: number) => void;
   onOrbRefill?: () => void;
   onPhaseDodge?: () => void;
   onCheckpoint?: () => void;
@@ -140,6 +145,8 @@ export class GameSimulation {
   public player: PlayerState;
   public shards: ShardCoord[] = [];
   public crumbleMap = new Map<string, CrumbleBlockState>();
+  /** Pots, crates, bells and the like in the rooms of Explore */
+  public props = new PropWorld();
   public dashOrbs: DashOrbState[] = [];
   public enemies: EnemyState[] = [];
   public projectiles: EnemyProjectile[] = [];
@@ -624,12 +631,22 @@ export class GameSimulation {
     this.saveWorld();
   }
 
-  private breakJar(col: number, row: number): void {
-    const key = `${col},${row}`;
-    if (this.crumbleMap.has(key)) return;
-    this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
-    this.particles.emitJarBreak((col + 0.5) * TILE_SIZE, (row + 0.7) * TILE_SIZE, this.player.vx, this.realityRef.value);
-    this.soundHooks.onCrumble?.();
+  private stepProps(dt: number): void {
+    const people = this.player2 ? [this.player, this.player2] : [this.player];
+    this.props.step(
+      this.level,
+      people,
+      dt,
+      this.time,
+      (key) => this.crumbleMap.has(key),
+      (prop, x, y) => {
+        this.crumbleMap.set(prop.key, { key: prop.key, col: -1, row: -1, state: 'broken', timer: 999999 });
+        this.particles.emitSmash(x, y, this.realityRef.value);
+        this.addShake(1.8, Math.sign(this.player.vx), 0.4);
+        this.soundHooks.onSmash?.(MATERIAL[prop.kind]);
+      },
+      (prop, force) => this.soundHooks.onRing?.(prop.kind === 'chime' ? 'chime' : 'bell', prop.seed, force)
+    );
   }
 
   private fadeThen(action: () => void): void {
@@ -1286,6 +1303,8 @@ export class GameSimulation {
       }
     }
 
+    if (this.world) this.stepProps(dt);
+
     // Interactive Exploration Mechanics (#4b): Dash-shatter BREAKABLE_WALL & step on SWITCH_PLATE!
     if (!this.player.dead) {
       const minC = Math.max(0, Math.floor((this.player.x - 6) / TILE_SIZE));
@@ -1312,8 +1331,6 @@ export class GameSimulation {
             }
           } else if (tile === 'LAMP') {
             if (this.world) this.lightLamp(this.world, c, r);
-          } else if (tile === 'JAR') {
-            if (this.player.dashTimer > 0 || this.player.vy > 200) this.breakJar(c, r);
           } else if (tile === 'SWITCH_PLATE') {
             const isBossFight = (this.level.id === 'level-16' || this.level.id === 'level-20') && !this.bossDefeated;
             if (isBossFight) {

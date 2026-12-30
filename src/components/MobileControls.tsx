@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Diamond, Map as MapIcon, Pause, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Diamond, Gamepad2, Map as MapIcon, Pause, RefreshCw, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { paginateSpeech, speechPageAt } from '../engine/speech';
 import { stickVector, trailBase, type StickVector } from '../engine/touchStick';
 import type { Reality } from '../engine/types';
@@ -29,6 +29,8 @@ interface MobileControlsProps {
   hudInfo?: HandheldHudInfo;
   /** Vertical mode shows what a character says between the hearts and the buttons */
   speech?: { name: string; line: string; chapter?: string } | null;
+  /** A controller is playing: the touch buttons make way until the screen is touched */
+  padInUse?: boolean;
   onInput: (partial: {
     moveX?: number;
     moveY?: number;
@@ -319,6 +321,7 @@ export function MobileControls({
   layout = 'overlay',
   hudInfo,
   speech,
+  padInUse = false,
   onInput,
 }: MobileControlsProps) {
   const shiftAccent = reality === 'solar' ? '#38F2E6' : '#FFD166';
@@ -494,14 +497,25 @@ export function MobileControls({
         {/* The words sit in the space the buttons leave free */}
         <div className="relative min-h-0 flex-1">{speech && <SpeechPanel speech={speech} />}</div>
 
-        <div className="flex shrink-0 items-center justify-between pb-3">
-          <div className="relative" style={{ width: u(7.5), height: u(7.5) }}>
-            <Joystick floating={false} onMove={onInput} />
+        {padInUse ? (
+          <div
+            className="flex shrink-0 flex-col items-center justify-center gap-2 pb-3 text-center text-[#FFF3D6]/60"
+            style={{ height: u(11.5) }}
+          >
+            <Gamepad2 className="h-9 w-9 text-emerald-300/70" />
+            <span className="text-sm font-semibold text-[#FFF3D6]/85">Playing with a controller</span>
+            <span className="text-xs">Touch the screen to bring the buttons back</span>
           </div>
-          <div className="relative" style={{ width: u(11.5), height: u(11.5) }}>
-            {actionButtons}
+        ) : (
+          <div className="flex shrink-0 items-center justify-between pb-3">
+            <div className="relative" style={{ width: u(7.5), height: u(7.5) }}>
+              <Joystick floating={false} onMove={onInput} />
+            </div>
+            <div className="relative" style={{ width: u(11.5), height: u(11.5) }}>
+              {actionButtons}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Decorative speaker vents */}
         <div className="flex shrink-0 justify-center gap-1.5 opacity-25">

@@ -11,6 +11,7 @@ import { INTERNAL_HEIGHT, INTERNAL_WIDTH } from '../engine/constants';
 import type { Reality } from '../engine/types';
 import { getPalette } from '../render/palettes';
 import { TITLE_SUN, TitleScene } from '../render/titleScene';
+import { isTv } from '../storage/tv';
 
 interface TitleScreenProps {
   muted: boolean;
@@ -195,7 +196,9 @@ export function TitleScreen({
       />
 
       {/* Single clean responsive top header bar (ZERO overlapping pills on mobile!) */}
-      <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-4">
+      <div
+        className={`absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2 ${isTv() ? 'px-12 pt-7' : 'p-2.5 sm:p-4'}`}
+      >
         <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             onClick={onOpenAccount}

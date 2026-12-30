@@ -1,3 +1,5 @@
+import { isTv } from './tv';
+
 /**
  * Client-side Graphics Presets (100% localStorage, 0 DB bytes, 0 Vercel calls).
  * Strictly visual — NEVER alters physics, hitboxes, enemy AI, or timing.
@@ -45,6 +47,7 @@ export const GRAPHICS_PRESETS: Record<GraphicsPreset, GraphicsPresetConfig> = {
 function defaultPreset(): GraphicsPreset {
   if (typeof window === 'undefined') return 'high';
   const isMobileLike =
+    isTv() ||
     window.innerWidth < 900 ||
     Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   return isMobileLike ? 'balanced' : 'high';

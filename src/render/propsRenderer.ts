@@ -1,3 +1,4 @@
+import { lanternColumn } from '../engine/props';
 import { TILE_SIZE } from '../engine/constants';
 import type { LevelData, Reality } from '../engine/types';
 
@@ -223,12 +224,13 @@ export function drawAtmosphericProps(
   for (let c = minCol; c <= maxCol; c++) {
     // Deterministic hash per column
     const h = ((c * 2654435761 + level.cols * 31) >>> 0) % 100;
+    const hung = lanternColumn(level, c);
 
     // 1. Hanging glowing temple lanterns from solid ceilings (every ~7-9 cols)
-    if (h < 14 && c % 3 === 0) {
+    if (hung !== null) {
       for (let r = 0; r < level.rows - 4; r++) {
         if (isSolidStatic(level, c, r) && level.tiles[r + 1][c] === 'EMPTY' && level.tiles[r + 2][c] === 'EMPTY') {
-          drawHangingLantern(ctx, level, c, r, h, reality, time, people);
+          drawHangingLantern(ctx, level, c, r, hung, reality, time, people);
           break;
         }
       }
