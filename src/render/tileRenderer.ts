@@ -1,6 +1,6 @@
 import { TILE_SIZE } from '../engine/constants';
 import { drawBloom, drawThorns } from './bloomRenderer';
-import { getTileAt, isShardActive, isTileBouncePad, isTileSpike } from '../engine/physics';
+import { getTileAt, isShardActive, isTileBouncePad, isTileSpike, isWater } from '../engine/physics';
 import type {
   CrumbleBlockState,
   DashOrbState,
@@ -16,12 +16,16 @@ import { lookOf } from './biomes';
 import { drawGates } from './fixturesRenderer';
 import { drawGround, GROUND_TONES } from './groundRenderer';
 import type { RealityPalette } from './palettes';
+import { drawPassages } from './passageRenderer';
+import { drawRiverMouths } from './riverRenderer';
+import { drawRuins } from './ruinRenderer';
+import { drawVillage } from './villageRenderer';
 import { drawPools, type Swimmer } from './waterRenderer';
 import { drawShard, type ShardKind } from './shardRenderer';
 
 function isWaterCell(level: LevelData, c: number, r: number): boolean {
   const t = getTileAt(level, c, r);
-  if (t === 'WATER_ICE') return true;
+  if (isWater(t)) return true;
   if (t === 'TIDE_JELLY') {
     return (
       getTileAt(level, c - 1, r) === 'WATER_ICE' ||
@@ -95,6 +99,8 @@ export function drawTiles(
     bloomAges?: Map<string, number>;
     crumbleMap?: Map<string, CrumbleBlockState>;
     dashOrbs?: DashOrbState[];
+    /** How far the ruins that rebuild themselves have come, 0 to 1 */
+    ruins?: number;
     /** 0 on low graphics, 1 on high */
     effects?: number;
     /** Players, who ripple the water they touch */
@@ -121,6 +127,7 @@ export function drawTiles(
   }
 
   if (!isThumb) {
+    drawVillage(ctx, level, reality, time, options?.effects ?? 1, view ?? null, options?.swimmers ?? []);
     for (const door of level.room?.doors ?? []) drawDoorLight(ctx, door, reality, time);
   }
 
@@ -174,7 +181,13 @@ export function drawTiles(
       view ?? { x: 0, y: 0, w: level.cols * TILE_SIZE, h: level.rows * TILE_SIZE }
     );
   }
-  if (!isThumb) drawGates(ctx, level, Boolean(crumbleMap?.has('__gates_open__')), reality, time);
+  if (!isThumb) {
+    const seen = view ?? { x: 0, y: 0, w: level.cols * TILE_SIZE, h: level.rows * TILE_SIZE };
+    drawRiverMouths(ctx, level, reality, time, seen, options?.effects ?? 1);
+    drawGates(ctx, level, Boolean(crumbleMap?.has('__gates_open__')), reality, time);
+    drawPassages(ctx, level, reality, time, options?.effects ?? 1, seen, options?.swimmers ?? []);
+    drawRuins(ctx, level, reality, options?.ruins ?? 0, time, options?.effects ?? 1, seen, options?.swimmers ?? []);
+  }
   for (let r = r0; r <= r1; r++) {
     for (let c = c0; c <= c1; c++) {
       const tile = level.tiles[r][c];
@@ -252,6 +265,7 @@ export function drawTiles(
       const tx = c * TILE_SIZE;
       const ty = r * TILE_SIZE;
 
+      if (tile === 'THORNS') drawThorns(ctx, c * TILE_SIZE, r * TILE_SIZE, reality, time, isThumb);
       if (tile === 'SOLAR_SPIKE' || tile === 'ECLIPSE_SPIKE') {
         if (isTileSpike(tile, reality)) {
           drawThorns(ctx, tx, ty, tile === 'SOLAR_SPIKE' ? 'solar' : 'eclipse', time, isThumb);

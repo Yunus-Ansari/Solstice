@@ -28,7 +28,7 @@ interface MobileControlsProps {
   layout?: 'overlay' | 'handheld';
   hudInfo?: HandheldHudInfo;
   /** Vertical mode shows what a character says between the hearts and the buttons */
-  speech?: { name: string; line: string; chapter?: string } | null;
+  speech?: { name: string; line: string; chapter?: string; part?: { at: number; of: number } } | null;
   /** A controller is playing: the touch buttons make way until the screen is touched */
   padInUse?: boolean;
   onInput: (partial: {
@@ -281,6 +281,9 @@ function SpeechPanel({ speech }: { speech: NonNullable<MobileControlsProps['spee
     return () => window.clearInterval(id);
   }, [pages]);
 
+  // In a longer conversation the dots count its parts, otherwise the pages of this one message
+  const dots = pages.length < 2 && speech.part ? speech.part : { at: page, of: pages.length };
+
   return (
     <div ref={slotRef} data-control="speech" className="absolute inset-0 flex items-center">
       <div className="w-full rounded-xl border border-[#38F2E6]/40 bg-[#0A0E1E]/90 px-3.5 py-1">
@@ -288,12 +291,12 @@ function SpeechPanel({ speech }: { speech: NonNullable<MobileControlsProps['spee
           <span className="font-mono-tech truncate text-[11px] font-bold uppercase text-[#38F2E6]">
             {speech.name}
           </span>
-          {pages.length > 1 && (
+          {dots.of > 1 && (
             <span className="flex gap-1">
-              {pages.map((_, i) => (
+              {Array.from({ length: dots.of }, (_, i) => (
                 <span
                   key={i}
-                  className={`h-1.5 w-1.5 rounded-full ${i === page ? 'bg-[#38F2E6]' : 'bg-[#FFF3D6]/25'}`}
+                  className={`h-1.5 w-1.5 rounded-full ${i === dots.at ? 'bg-[#38F2E6]' : 'bg-[#FFF3D6]/25'}`}
                 />
               ))}
             </span>

@@ -1,11 +1,13 @@
 import type { StoryNpcDef } from '../data/storyNpcs';
 import type { Reality } from '../engine/types';
+import { light } from './carving';
 
 /**
  * The people you meet. Each has a shape of its own, so that you know who it is from far away:
  *  - the Lantern Keeper: broad and bent, lamps on the back, a crook with the light held high
  *  - the Relic Scholar: thin and upright, round lenses, scrolls behind, an open book
  *  - the spirits: a veil with a face and nothing inside it
+ *  - the mapmaker: an owl with a fan of rolled maps on its back (see mapmakerRenderer)
  *  - the monoliths: a standing stone that still knows its words
  *
  * All are drawn around the point where they stand, looking to the right.
@@ -43,28 +45,6 @@ const STONE: Record<Reality, Tone> = {
   solar: { hi: '#9A6A56', mid: '#5E3A3A', lo: '#2B181F', trim: '#FFD27A', pale: '#E6B88A', paleLo: '#7E5046', dark: '#1A0D13', eye: '#FFF0C0', glow: '255,196,100' },
   eclipse: { hi: '#6C84CC', mid: '#2F4288', lo: '#121A48', trim: '#7FF4EC', pale: '#A9C0F6', paleLo: '#4A62B0', dark: '#080C28', eye: '#D4FFFB', glow: '90,238,232' },
 };
-
-const lights = new Map<string, HTMLCanvasElement>();
-function light(g: Ctx, rgb: string, x: number, y: number, r: number, a: number): void {
-  let c = lights.get(rgb);
-  if (!c) {
-    c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const p = c.getContext('2d')!;
-    const s = p.createRadialGradient(32, 32, 0, 32, 32, 32);
-    s.addColorStop(0, `rgba(${rgb},1)`);
-    s.addColorStop(0.3, `rgba(${rgb},0.42)`);
-    s.addColorStop(0.65, `rgba(${rgb},0.12)`);
-    s.addColorStop(1, `rgba(${rgb},0)`);
-    p.fillStyle = s;
-    p.fillRect(0, 0, 64, 64);
-    lights.set(rgb, c);
-  }
-  const before = g.globalAlpha;
-  g.globalAlpha = before * a;
-  g.drawImage(c, x - r, y - r, r * 2, r * 2);
-  g.globalAlpha = before;
-}
 
 function fall(g: Ctx, x0: number, y0: number, x1: number, y1: number, ...stops: string[]): CanvasGradient {
   const p = g.createLinearGradient(x0, y0, x1, y1);

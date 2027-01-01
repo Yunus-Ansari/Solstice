@@ -1,6 +1,7 @@
 import type { StoryNpcDef } from '../data/storyNpcs';
-import { findSpeaker, paginateSpeech, placeNpcs, speechPageAt } from '../engine/speech';
+import { findSpeaker, paginateSpeech, placeNpcs, speechPageAt, type MakerTalk } from '../engine/speech';
 import type { LevelData, Reality } from '../engine/types';
+import { drawMapmaker } from './mapmakerRenderer';
 import { drawPerson } from './peopleRenderer';
 
 /** The part of the world on screen, and how large one world pixel really appears there */
@@ -22,10 +23,10 @@ export interface Box {
 }
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-let speaking: { npc: StoryNpcDef; since: number; seen: number } | null = null;
+let speaking: { npc: string; since: number; seen: number } | null = null;
 
 /** Seconds since this character started talking; walking away and coming back starts over */
-function speakingFor(npc: StoryNpcDef, time: number): number {
+function speakingFor(npc: string, time: number): number {
   if (!speaking || speaking.npc !== npc || time < speaking.seen || time - speaking.seen > 0.4) {
     speaking = { npc, since: time, seen: time };
   }
@@ -41,7 +42,9 @@ function drawSpeechWhisper(
   alpha: number,
   time: number,
   view: SpeechView,
-  keepClear: Box[]
+  keepClear: Box[],
+  /** Where in a longer conversation this is */
+  part: { at: number; of: number } | null
 ): void {
   // Everything is sized in real screen pixels, so it reads the same on a phone and a monitor
   const visibleCssW = (view.right - view.left) * view.cssPerUnit;
@@ -54,14 +57,16 @@ function drawSpeechWhisper(
   ctx.save();
   ctx.font = `600 ${size}px ${FONT}`;
   const pages = paginateSpeech(npc.line, maxTextW, 3, (s) => ctx.measureText(s).width);
-  const page = speechPageAt(pages, speakingFor(npc, time));
+  const page = speechPageAt(pages, speakingFor(npc.name + npc.line, time));
+  // In a longer conversation the dots count its parts, otherwise the pages of this one message
+  const dots = pages.length < 2 && part ? part : { at: page, of: pages.length };
   const widest = Math.max(...pages.flat().map((l) => ctx.measureText(l).width));
   const tallest = Math.max(...pages.map((p) => p.length));
 
   const labelSize = size * 0.8;
   ctx.font = `700 ${labelSize}px monospace`;
   const name = npc.name.toUpperCase();
-  const nameW = ctx.measureText(name).width + (pages.length > 1 ? pages.length * 9 * px + 10 * px : 0);
+  const nameW = ctx.measureText(name).width + (dots.of > 1 ? dots.of * 9 * px + 10 * px : 0);
   const boxW = Math.max(widest, nameW) + pad * 2;
   const headerH = labelSize * (npc.chapter ? 2.7 : 1.4);
   const boxH = pad * 1.6 + headerH + tallest * lineH;
@@ -97,19 +102,19 @@ function drawSpeechWhisper(
   ctx.fillStyle = '#38F2E6';
   ctx.fillText(name, textX, textY);
 
-  if (pages.length > 1) {
-    pages.forEach((_, i) => {
-      ctx.fillStyle = i === page ? '#38F2E6' : 'rgba(255, 243, 214, 0.28)';
+  if (dots.of > 1) {
+    for (let i = 0; i < dots.of; i++) {
+      ctx.fillStyle = i === dots.at ? '#38F2E6' : 'rgba(255, 243, 214, 0.28)';
       ctx.beginPath();
       ctx.arc(
-        left + boxW - pad - (pages.length - 1 - i) * 9 * px - 2.5 * px,
+        left + boxW - pad - (dots.of - 1 - i) * 9 * px - 2.5 * px,
         textY - labelSize * 0.35,
         2.5 * px,
         0,
         Math.PI * 2
       );
       ctx.fill();
-    });
+    }
   }
 
   ctx.font = `600 ${size}px ${FONT}`;
@@ -132,18 +137,29 @@ export function drawLevelNpcs(
   time: number,
   /** null when the words are shown outside the picture (vertical mode on phones) */
   view: SpeechView | null,
-  keepClear: Box[]
+  keepClear: Box[],
+  talk: MakerTalk | null = null
 ): void {
-  const placed = placeNpcs(level, playerX, playerY);
+  const placed = placeNpcs(level, playerX, playerY, talk?.line);
   for (const p of placed) {
-    drawPerson(ctx, p.npc, p.x, p.y, playerX < p.x ? -1 : 1, reality, time, Math.min(1, p.near * 1.6));
+    const side = playerX < p.x ? -1 : 1;
+    const near = Math.min(1, p.near * 1.6);
+    if (p.npc.kind !== 'mapmaker') {
+      drawPerson(ctx, p.npc, p.x, p.y, side, reality, time, near);
+      continue;
+    }
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    drawMapmaker(ctx, reality, time, near, side, talk, playerX + 10 - p.x, playerY + 14 - p.y);
+    ctx.restore();
   }
 
   // Speech goes on top of every character so nothing overlaps the text
   const speaker = view && findSpeaker(placed);
   if (view && speaker) {
     drawSpeechWhisper(
-      ctx, speaker.npc, speaker.x, speaker.y, Math.min(1, speaker.near * 5), time, view, keepClear
+      ctx, speaker.npc, speaker.x, speaker.y, Math.min(1, speaker.near * 5), time, view, keepClear,
+      speaker.npc.kind === 'mapmaker' ? talk : null
     );
   }
 }

@@ -22,7 +22,17 @@ export interface SaveDoc {
   volume: number;
   customLevels: unknown[];
   ghosts: Record<string, unknown[]>;
+  /** Explore progress; missing for players who never opened it since it joined the save */
+  world?: unknown;
   updatedAt: Date;
+}
+
+/** Explore progress is a few KB at most; anything larger didn't come from the game */
+const MAX_WORLD_BYTES = 24_000;
+
+/** The Explore part of a save, or nothing when it is missing (older apps) or not believable */
+export function worldField(raw: unknown): { world?: unknown } {
+  return raw && typeof raw === 'object' && JSON.stringify(raw).length <= MAX_WORLD_BYTES ? { world: raw } : {};
 }
 
 export class DbNotConfiguredError extends Error {

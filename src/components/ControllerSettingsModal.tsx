@@ -24,7 +24,7 @@ const ACTION_ROWS: Array<{ key: GamepadAction; label: string; desc: string; acce
   { key: 'jump', label: 'Jump / Confirm', desc: 'Variable jump, water breach & menu select', accent: '#FFD166' },
   { key: 'shift', label: 'Phase Shift', desc: 'Swap Solar & Eclipse realities', accent: '#38F2E6' },
   { key: 'dash', label: 'Air Dash', desc: '8-direction burst dash', accent: '#34D399' },
-  { key: 'map', label: 'Map', desc: 'Open the map in Explore (starts over in a Trial)', accent: '#F6CE8A' },
+  { key: 'map', label: 'Map', desc: 'Open the map of the area in Explore (starts over in a Trial)', accent: '#F6CE8A' },
   { key: 'restart', label: 'Instant Retry', desc: 'Start over, or back to your rest point', accent: '#F472B6' },
   { key: 'pause', label: 'Pause / Menu', desc: 'Open or close the pause menu', accent: '#C4B5FD' },
 ];

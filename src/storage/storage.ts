@@ -1,6 +1,7 @@
 import { DEFAULT_TRACK_ID, SOUNDSCAPE_TRACKS } from '../audio/tracks';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
-import { sanitizeWorldProgress, type WorldProgress } from '../engine/world';
+import { ghostFits } from '../engine/ghosts';
+import { createWorldProgress, sanitizeWorldProgress, type WorldProgress } from '../engine/world';
 import { validateLevel } from '../levels/levelSchema';
 import { SOLSTICE_WORLD } from '../levels/worldRooms';
 
@@ -106,14 +107,23 @@ export function saveLevelCompletion(
   all[levelId] = updated;
   safeWriteJson(KEYS.records, all);
 
-  if (isNewBestTime && ghostFrames && ghostFrames.length > 2) {
-    saveGhostReplay(levelId, ghostFrames);
+  if (ghostFrames && ghostFrames.length > 2) {
+    // A recording from an older layout makes room for a new one, even if that is not a best time
+    const kept = readGhost(levelId);
+    const stale = kept.length < 3 || kept[0].level !== ghostFrames[0].level;
+    if (isNewBestTime || stale || timeMs < kept[kept.length - 1].t) saveGhostReplay(levelId, ghostFrames);
   }
 
   return { record: updated, isNewBestTime, isNewLowestDeaths, medal: runMedal };
 }
 
-export function loadGhostReplay(levelId: string): GhostFrame[] {
+/** The ghost to race against, or none if the level has changed since it was recorded */
+export function loadGhostReplay(level: LevelData): GhostFrame[] {
+  const frames = readGhost(level.id);
+  return ghostFits(level, frames) ? frames : [];
+}
+
+function readGhost(levelId: string): GhostFrame[] {
   const all = safeReadJson<Record<string, GhostFrame[]>>(KEYS.ghosts, {});
   const frames = all[levelId];
   return Array.isArray(frames) ? frames : [];
@@ -227,6 +237,8 @@ export interface FullLocalSave {
   volume: number;
   customLevels: LevelData[];
   ghosts: Record<string, GhostFrame[]>;
+  /** Explore; missing in saves made before it joined the cloud */
+  world?: WorldProgress | null;
 }
 
 export function exportFullLocalSave(): FullLocalSave {
@@ -238,6 +250,7 @@ export function exportFullLocalSave(): FullLocalSave {
     volume: loadVolumePreference(),
     customLevels: loadCustomLevels(),
     ghosts: safeReadJson<Record<string, GhostFrame[]>>(KEYS.ghosts, {}),
+    world: loadWorldProgress(),
   };
 }
 
@@ -249,6 +262,7 @@ export function applyFullLocalSave(save: FullLocalSave): void {
   saveVolumePreference(save.volume);
   safeWriteJson(KEYS.customLevels, save.customLevels);
   safeWriteJson(KEYS.ghosts, save.ghosts);
+  if (save.world) saveWorldProgress(save.world);
 }
 
 export function loadCustomLevels(): LevelData[] {
@@ -284,7 +298,7 @@ export function deleteCustomLevel(levelId: string): LevelData[] {
   return list;
 }
 
-/** Explore-mode progress. Kept on this device; joining the cloud save comes with abilities. */
+/** Explore-mode progress. Kept on this device, and in the cloud save of players who are signed in. */
 export function loadWorldProgress(): WorldProgress | null {
   return sanitizeWorldProgress(SOLSTICE_WORLD, safeReadJson<unknown>(KEYS.world, null));
 }
@@ -293,12 +307,9 @@ export function saveWorldProgress(progress: WorldProgress): void {
   safeWriteJson(KEYS.world, progress);
 }
 
-export function clearWorldProgress(): void {
-  try {
-    window.localStorage.removeItem(KEYS.world);
-  } catch {
-    // Ignore
-  }
+/** Starts Explore again from nothing, and marks it so the cloud save doesn't bring the old run back */
+export function startWorldOver(): void {
+  saveWorldProgress({ ...createWorldProgress(SOLSTICE_WORLD), restartedAt: Date.now() });
 }
 
 export function loadMutedPreference(): boolean {

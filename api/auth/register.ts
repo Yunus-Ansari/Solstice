@@ -6,7 +6,7 @@ import {
   hashPassword,
   setSessionCookie,
 } from '../_lib/auth.js';
-import { getCollections } from '../_lib/db.js';
+import { getCollections, worldField } from '../_lib/db.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (applyCors(req, res)) return;
@@ -28,6 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         volume?: number;
         customLevels?: unknown[];
         ghosts?: Record<string, unknown[]>;
+        world?: unknown;
       };
     };
 
@@ -87,6 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       volume: typeof init.volume === 'number' ? Math.max(0, Math.min(1, init.volume)) : 0.85,
       customLevels: Array.isArray(init.customLevels) ? init.customLevels.slice(0, 30) : [],
       ghosts: init.ghosts && typeof init.ghosts === 'object' ? init.ghosts : {},
+      ...worldField(init.world),
       updatedAt: now,
     };
 

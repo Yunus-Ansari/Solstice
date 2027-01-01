@@ -1,5 +1,7 @@
 import { DEFAULT_TRACK_ID } from '../audio/tracks';
+import { betterGhost } from '../engine/ghosts';
 import type { GhostFrame, LevelData, LevelRecord, MedalTier } from '../engine/types';
+import { mergeWorldProgress } from '../engine/world';
 import { apiUrl, isPackagedApp } from './apiUrl';
 import { decodeCloudSave, encodeCloudSave } from './saveCodec';
 import type { FullLocalSave } from './storage';
@@ -96,9 +98,8 @@ export function mergeSaves(
       medal: bestMedal,
     };
 
-    if (cloudBetterTime && cloud.ghosts?.[id]) {
-      mergedGhosts[id] = cloud.ghosts[id];
-    }
+    const ghost = betterGhost(mergedGhosts[id], cloud.ghosts?.[id]);
+    if (ghost) mergedGhosts[id] = ghost;
   }
 
   const unlockedTracks = Array.from(
@@ -126,6 +127,7 @@ export function mergeSaves(
     volume: local.volume ?? cloud.volume ?? 0.85,
     customLevels: Array.from(levelMap.values()),
     ghosts: mergedGhosts,
+    world: mergeWorldProgress(local.world ?? null, cloud.world ?? null),
   };
 }
 

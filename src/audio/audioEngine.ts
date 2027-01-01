@@ -23,6 +23,48 @@ interface ActiveTrackHandle {
  * - Soft pink-noise rain, LFO-breathing ocean surf, and gentle wind beds
  * - Dreamy harp / kalimba / celesta melodies & tactile musical SFX
  */
+/**
+ * The mapmaker's tune, one entry an eighth: a note, HOLD to keep singing it, or 0 to breathe. The music
+ * of the game is slow, high and in major. This is a walking song: low, in six-eight, in an old mode that
+ * begins and ends on D. It shares its notes with the music, so the two never grate on each other.
+ */
+const HUM_BEAT = 0.235;
+const HOLD = -1;
+const HUM_TUNE: Record<Reality, number[]> = {
+  solar: [
+    62, HOLD, 64, 65, HOLD, 67, 69, HOLD, HOLD, 69, HOLD, 67,
+    65, HOLD, 67, 64, HOLD, 60, 62, HOLD, HOLD, HOLD, HOLD, 0,
+    62, HOLD, 64, 65, HOLD, 67, 69, HOLD, 72, 74, HOLD, 72,
+    71, HOLD, 67, 69, HOLD, HOLD, HOLD, HOLD, 0, 69, 71, 72,
+    74, HOLD, 72, 71, HOLD, 69, 67, HOLD, 64, 67, HOLD, HOLD,
+    65, HOLD, 67, 64, HOLD, 60, 62, HOLD, HOLD, HOLD, HOLD, HOLD,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  ],
+  // The same song, remembered half asleep
+  eclipse: [
+    57, HOLD, HOLD, 60, HOLD, HOLD, 62, HOLD, HOLD, HOLD, HOLD, 64,
+    65, HOLD, HOLD, 64, HOLD, HOLD, 60, HOLD, HOLD, HOLD, HOLD, 0,
+    57, HOLD, HOLD, 60, HOLD, HOLD, 62, HOLD, HOLD, 67, HOLD, HOLD,
+    65, HOLD, 64, 60, HOLD, HOLD, 62, HOLD, HOLD, HOLD, HOLD, HOLD,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  ],
+};
+/** How far the music steps back for somebody who hums right beside you */
+const MUSIC_BEHIND_HUM = 0.45;
+
+interface Hum {
+  /** Everything the voice passes through on its way to the ear */
+  out: GainNode;
+  air: BiquadFilterNode;
+  tap: GainNode;
+  /** The singer: pitch, loudness and tremble are moved, the sound itself never stops */
+  pitch: AudioParam[];
+  voice: AudioParam;
+  tremble: AudioParam;
+  sources: AudioScheduledSourceNode[];
+  timer: number;
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -37,6 +79,7 @@ export class AudioEngine {
   private flowIntensity = 0;
   private muted = false;
   private volume = 0.85;
+  private closed = false;
 
   constructor(initialMuted = false, initialTrackId = DEFAULT_TRACK_ID, initialVolume = 0.85) {
     this.muted = initialMuted;
@@ -81,7 +124,7 @@ export class AudioEngine {
   }
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.closed) return;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -121,21 +164,13 @@ export class AudioEngine {
         this.reverbReturn.connect(comp);
 
         this.dryDest = comp;
+        this.music = this.ctx.createGain();
+        this.music.connect(comp);
         this.createNoiseBuffers();
 
         // Pause audio immediately when switching tabs, locking screen, or leaving the app!
-        const handleVisibility = () => {
-          if (!this.ctx) return;
-          if (document.hidden) {
-            void this.ctx.suspend().catch(() => {});
-          } else if (!this.muted) {
-            void this.ctx.resume().catch(() => {});
-          }
-        };
-        document.addEventListener('visibilitychange', handleVisibility);
-        window.addEventListener('pagehide', () => {
-          void this.ctx?.suspend().catch(() => {});
-        });
+        document.addEventListener('visibilitychange', this.handleVisibility);
+        window.addEventListener('pagehide', this.handlePageHide);
       } catch {
         return;
       }
@@ -148,7 +183,46 @@ export class AudioEngine {
     }
   }
 
+  private handleVisibility = (): void => {
+    if (!this.ctx) return;
+    if (document.hidden) {
+      void this.ctx.suspend().catch(() => {});
+    } else if (!this.muted) {
+      void this.ctx.resume().catch(() => {});
+    }
+  };
+
+  private handlePageHide = (): void => {
+    void this.ctx?.suspend().catch(() => {});
+  };
+
+  /**
+   * Ends this engine for good. Without it, an engine the game no longer holds would go on
+   * playing with no button left that could silence it.
+   */
+  public close(): void {
+    this.closed = true;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    window.removeEventListener('pagehide', this.handlePageHide);
+    window.clearInterval(this.activeTrack?.chordTimer);
+    window.clearInterval(this.activeTrack?.melodyTimer);
+    if (this.activeTrack) this.activeTrack.alive = false;
+    this.activeTrack = null;
+    this.river = null;
+    window.clearInterval(this.hum?.timer);
+    this.hum = null;
+    this.music = null;
+    this.ctx = null;
+    this.masterGain = null;
+    this.dryDest = null;
+    void ctx.close().catch(() => {});
+  }
+
   private dryDest: AudioNode | null = null;
+  /** All of the music goes through here, so that it can step back behind a voice */
+  private music: GainNode | null = null;
 
   private createHallImpulse(durationSec: number, decay: number, channels = 2): AudioBuffer {
     const rate = this.ctx!.sampleRate;
@@ -282,7 +356,7 @@ export class AudioEngine {
     reverbSend.gain.value = track.reverbSend * 0.75;
 
     filter.connect(bus);
-    bus.connect(this.dryDest);
+    bus.connect(this.music ?? this.dryDest);
     filter.connect(reverbSend);
     reverbSend.connect(this.reverbNode);
 
@@ -475,6 +549,185 @@ export class AudioEngine {
     this.updateAmbientFilter();
   }
 
+  private river: { gain: GainNode; tone: BiquadFilterNode } | null = null;
+  private riverLevel = 0;
+  /** The rush of a river: 0 is silent, 1 is right beside it. Under water only the low part is left */
+  public setRiver(near: number): void {
+    const level = Math.max(0, Math.min(1, near)) ** 1.6;
+    if (!this.ctx || !this.dryDest || !this.pinkNoiseBuffer) return;
+    if (!this.river) {
+      if (level === 0) return;
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.pinkNoiseBuffer;
+      source.loop = true;
+      const tone = this.ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.value = 1500;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(tone);
+      tone.connect(gain);
+      gain.connect(this.dryDest);
+      source.start();
+      this.river = { gain, tone };
+    }
+    if (Math.abs(level - this.riverLevel) < 0.02 && !(level === 0 && this.riverLevel > 0)) return;
+    this.riverLevel = level;
+    this.river.gain.gain.setTargetAtTime(level * 0.34, this.ctx.currentTime, 0.22);
+    this.river.tone.frequency.setTargetAtTime(this.inWater ? 480 : 1500, this.ctx.currentTime, 0.15);
+  }
+
+  private hum: Hum | null = null;
+  private humLevel = 0;
+  private humBeat = 0;
+  /**
+   * The mapmaker's tune: 0 is silent, 1 is right beside them. From afar it is also dull, as if it came
+   * around a corner. While they talk they only murmur it. Close by, the music makes room for it.
+   */
+  public setHum(near: number, talking = false): void {
+    if (!this.ctx || !this.dryDest) return;
+    const level = Math.max(0, Math.min(1, near)) * (talking ? 0.22 : 1);
+    if (level === this.humLevel || (level > 0 && Math.abs(level - this.humLevel) < 0.003 + this.humLevel * 0.03)) return;
+    this.humLevel = level;
+    const now = this.ctx.currentTime;
+    this.music?.gain.setTargetAtTime(1 - MUSIC_BEHIND_HUM * level, now, 0.5);
+    if (level === 0) {
+      this.stopHum();
+      return;
+    }
+    const hum = (this.hum ??= this.startHum());
+    hum.out.gain.setTargetAtTime(level * 0.5, now, 0.25);
+    hum.air.frequency.setTargetAtTime(700 + 2900 * level, now, 0.25);
+    // The pencil only carries a few steps
+    hum.tap.gain.setTargetAtTime(talking ? 0 : Math.max(0, level - 0.25) * 0.5, now, 0.25);
+  }
+
+  private stopHum(): void {
+    const { hum, ctx } = this;
+    this.hum = null;
+    if (!hum || !ctx) return;
+    window.clearInterval(hum.timer);
+    hum.out.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+    hum.tap.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+    for (const s of hum.sources) s.stop(ctx.currentTime + 1.2);
+    hum.sources[0].onended = () => {
+      hum.out.disconnect();
+      hum.tap.disconnect();
+    };
+  }
+
+  /** A voice with the mouth closed: a buzz from the throat that only gets out through the nose */
+  private startHum(): Hum {
+    const ctx = this.ctx!;
+    const gain = (value: number): GainNode => {
+      const g = ctx.createGain();
+      g.gain.value = value;
+      return g;
+    };
+    const filter = (type: BiquadFilterType, frequency: number, q: number): BiquadFilterNode => {
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = frequency;
+      f.Q.value = q;
+      return f;
+    };
+    const out = gain(0);
+    const tap = gain(0);
+    this.connectSfx(out, 0.3);
+    this.connectSfx(tap, 0.12);
+    const air = filter('lowpass', 1500, 0.3);
+    air.connect(out);
+    const voice = gain(0);
+    voice.connect(air);
+
+    const trembleDepth = gain(0);
+    const tremble = ctx.createOscillator();
+    tremble.frequency.value = 5.1;
+    tremble.connect(trembleDepth);
+    const throat = ctx.createOscillator();
+    throat.type = 'sawtooth';
+    const chest = ctx.createOscillator();
+    chest.type = 'sine';
+    for (const o of [throat, chest]) {
+      o.frequency.value = 220;
+      trembleDepth.connect(o.detune);
+    }
+    // Chest, the closed mouth, and the two places where a nose rings
+    const chestLoud = gain(0.34);
+    chest.connect(chestLoud);
+    chestLoud.connect(voice);
+    for (const [type, hz, q, loud] of [['lowpass', 330, 1.1, 0.62], ['bandpass', 980, 3.2, 0.2], ['bandpass', 2350, 4, 0.07]] as const) {
+      const f = filter(type, hz, q);
+      const g = gain(loud);
+      throat.connect(f);
+      f.connect(g);
+      g.connect(voice);
+    }
+    const sources: AudioScheduledSourceNode[] = [throat, chest, tremble];
+    if (this.pinkNoiseBuffer) {
+      const breath = ctx.createBufferSource();
+      breath.buffer = this.pinkNoiseBuffer;
+      breath.loop = true;
+      const nose = filter('bandpass', 1500, 0.8);
+      const quiet = gain(0.05);
+      breath.connect(nose);
+      nose.connect(quiet);
+      quiet.connect(voice);
+      sources.push(breath);
+    }
+    for (const s of sources) s.start();
+    const hum: Hum = { out, air, tap, pitch: [throat.frequency, chest.frequency], voice: voice.gain, tremble: trembleDepth.gain, sources, timer: 0 };
+    this.humBeat = 0;
+    hum.timer = this.repeat(0.15, HUM_BEAT, (t) => this.humNote(hum, t));
+    return hum;
+  }
+
+  /** One eighth of the tune: slide to the next note, hold it, or breathe in */
+  private humNote(hum: Hum, t: number): void {
+    const tune = HUM_TUNE[this.currentReality];
+    const i = this.humBeat++ % tune.length;
+    const note = tune[i];
+    // A pencil keeps time on the edge of the board
+    if (i % 6 === 0 || i % 6 === 3) this.humTap(hum, t, i % 6 === 0 ? 1 : 0.5);
+    if (note === HOLD) return;
+    if (note === 0) {
+      hum.voice.setTargetAtTime(0, t, 0.05);
+      hum.tremble.setTargetAtTime(0, t, 0.05);
+      return;
+    }
+    let beats = 1;
+    while (tune[i + beats] === HOLD) beats++;
+    const hz = 440 * 2 ** ((note - 69) / 12);
+    const fresh = i === 0 || tune[i - 1] === 0;
+    for (const p of hum.pitch) {
+      if (fresh) p.setValueAtTime(hz * 0.94, t);
+      p.setTargetAtTime(hz, t, fresh ? 0.05 : 0.026);
+    }
+    // Each note leans in a little and lets go, heavier on the first step of the bar
+    hum.voice.setTargetAtTime(0.5, t - 0.03 > 0 ? t - 0.03 : t, 0.02);
+    hum.voice.setTargetAtTime(i % 6 === 0 ? 1 : 0.84, t + 0.03, 0.05);
+    hum.voice.setTargetAtTime(0.66, t + beats * HUM_BEAT * 0.55, 0.16);
+    hum.tremble.setTargetAtTime(0, t, 0.03);
+    if (beats > 2) hum.tremble.setTargetAtTime(20, t + 0.3, 0.22);
+  }
+
+  private humTap(hum: Hum, t: number, loud: number): void {
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1150, t);
+    osc.frequency.exponentialRampToValueAtTime(620, t + 0.03);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16 * loud, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    osc.connect(g);
+    g.connect(hum.tap);
+    osc.start(t);
+    osc.stop(t + 0.06);
+    osc.onended = () => g.disconnect();
+  }
+
   private updateAmbientFilter(): void {
     if (!this.ctx || !this.activeTrack) return;
     const track = getTrackById(this.activeTrack.id);
@@ -660,7 +913,45 @@ export class AudioEngine {
     this.playNoiseBurst(0.14, 620, 180, 0.16);
   }
 
+  /** A ruin gathers itself stone by stone, locks into place, or comes apart */
+  public playRuins(what: 'rise' | 'stand' | 'fall'): void {
+    if (!this.ctx || !this.dryDest || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (what === 'stand') {
+      [293.66, 440, 587.33].forEach((f, i) => this.ping(f, t + i * 0.03, 1.3, 0.075 / (1 + i * 0.4), 'sine', 0.6));
+      this.ping(98, t, 0.22, 0.2, 'triangle', 0.3);
+      return;
+    }
+    const up = what === 'rise';
+    this.playNoiseBurst(up ? 0.5 : 0.3, up ? 160 : 620, up ? 480 : 140, up ? 0.07 : 0.16);
+    const scale = [146.83, 174.61, 220, 261.63, 293.66, 349.23, 440, 523.25];
+    for (let i = 0; i < 8; i++) {
+      const f = scale[up ? i : 7 - i];
+      this.ping(f, t + (up ? 0.3 + i * 0.1 : i * 0.045) + Math.random() * 0.03, up ? 0.16 : 0.1, 0.06, 'triangle', 0.35);
+    }
+  }
+
   /** One short ringing tone, the building block of clinks and bells */
+  /** Stone that moves: a heavy foot, or a whole statue waking and setting again */
+  public playStatue(what: 'wake' | 'sleep' | 'step', near: number): void {
+    if (!this.ctx || !this.dryDest || this.muted) return;
+    const now = this.ctx.currentTime;
+    const loud = near * near;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    const length = what === 'step' ? 0.24 : 0.6;
+    osc.frequency.setValueAtTime(what === 'step' ? 92 : what === 'wake' ? 58 : 110, now);
+    osc.frequency.exponentialRampToValueAtTime(what === 'wake' ? 104 : 44, now + length);
+    g.gain.setValueAtTime((what === 'step' ? 0.2 : 0.26) * loud, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + length);
+    osc.connect(g);
+    this.connectSfx(g, 0.3);
+    osc.start(now);
+    osc.stop(now + length + 0.02);
+    this.playNoiseBurst(length, what === 'wake' ? 260 : 520, what === 'wake' ? 620 : 140, (what === 'step' ? 0.05 : 0.11) * loud);
+    if (what === 'wake') this.ping(587, now + 0.5, 0.9, 0.05 * loud);
+  }
+
   private ping(freq: number, at: number, length: number, volume: number, type: OscillatorType = 'sine', echo = 0.3): void {
     const osc = this.ctx!.createOscillator();
     const g = this.ctx!.createGain();

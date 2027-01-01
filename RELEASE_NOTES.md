@@ -1,0 +1,8 @@
+- A village called Evenfall, where nothing can hurt you
+- The mapmaker: follow the humming, have a talk, and get the map of each area
+- New maps: press Tab, RB or the map button to see where you are
+- A giant from the older days that walks at night, and carries whoever stands on its crown
+- A river that freezes in the Moon, bridges that rebuild themselves, and doors of light and shadow
+- Co-op and versus for two players in the Trials, and a new settings menu
+- Explore progress is saved to your account when you are signed in
+- Android: if it says "App not installed", sign in to keep your progress, uninstall the old version, then install this one

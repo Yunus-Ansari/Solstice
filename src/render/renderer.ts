@@ -3,6 +3,7 @@ import {
   GRID_Y_OFFSET,
   INTERNAL_HEIGHT,
   INTERNAL_WIDTH,
+  TILE_SIZE,
 } from '../engine/constants';
 import type { GameSimulation } from '../engine/simulation';
 import type { LevelData, Reality, ShardCoord } from '../engine/types';
@@ -16,6 +17,7 @@ import {
 import { drawCharacter, drawGhostTraveler } from './characterRenderer';
 import { drawEnemies } from './enemyRenderer';
 import { drawLevelNpcs, type SpeechView } from './npcRenderer';
+import { drawStatues } from './statueRenderer';
 import { drawAtmosphericProps, hangingLights } from './propsRenderer';
 import { drawRestSpot, drawSitPrompt } from './restSpotRenderer';
 import { getPalette, type RealityPalette } from './palettes';
@@ -25,6 +27,8 @@ import { drawDarkness, type Light } from './darknessRenderer';
 import { drawBreakables } from './breakablesRenderer';
 import { drawFixtures } from './fixturesRenderer';
 import { drawLife } from './lifeRenderer';
+import { flowOf } from '../engine/physics';
+import { drawShadowFront } from './passageRenderer';
 import { drawWaterFront, type WaterView } from './waterRenderer';
 
 /**
@@ -33,6 +37,8 @@ import { drawWaterFront, type WaterView } from './waterRenderer';
  * renders a true expanding radial circular clip() shockwave revealing the new reality
  * over the old one in real time (180ms).
  */
+const TAU = Math.PI * 2;
+
 export class SolsticeRenderer {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -214,7 +220,9 @@ export class SolsticeRenderer {
         cam: { x: number; y: number },
         focusCenterY: number,
         label: string,
-        accent: string
+        accent: string,
+        reality: Reality,
+        denyTimer: number
       ) => {
         ctx.save();
         ctx.beginPath();
@@ -233,12 +241,12 @@ export class SolsticeRenderer {
         this.renderWorldPass(
           ctx,
           sim.level,
-          sim.reality,
+          reality,
           sim.time,
           sim.player.x,
           sim.player.y,
           sim.shards,
-          sim.player.phaseLockDenyTimer,
+          denyTimer,
           sim
         );
         sim.camera.x = origCamX;
@@ -261,8 +269,8 @@ export class SolsticeRenderer {
         ctx.restore();
       };
 
-      renderPane(0, sim.camera, sim.player.y + sim.player.h / 2, 'P1', '#FFD166');
-      renderPane(halfH, sim.camera2, sim.player2.y + sim.player2.h / 2, 'P2', '#38F2E6');
+      renderPane(0, sim.camera, sim.player.y + sim.player.h / 2, 'P1', '#FFD166', sim.reality, sim.player.phaseLockDenyTimer);
+      renderPane(halfH, sim.camera2, sim.player2.y + sim.player2.h / 2, 'P2', '#38F2E6', sim.reality2, sim.player2.phaseLockDenyTimer);
 
       // Sleek Solar -> Eclipse glowing split divider line
       ctx.save();
@@ -290,17 +298,7 @@ export class SolsticeRenderer {
       this.fromCtx.setTransform(1, 0, 0, 1, 0, 0);
       this.fromCtx.clearRect(0, 0, this.fromBuffer.width, this.fromBuffer.height);
       this.fromCtx.setTransform(scaleX, 0, 0, scaleY, sx * scaleX, sy * scaleY);
-      this.renderWorldPass(
-        this.fromCtx,
-        sim.level,
-        sw.fromReality,
-        sim.time,
-        sim.player.x,
-        sim.player.y,
-        sim.shards,
-        sim.player.phaseLockDenyTimer,
-        sim
-      );
+      this.renderShared(this.fromCtx, sim, sw.fromReality);
       this.fromCtx.restore();
 
       // Render new reality to toBuffer in exact 1:1 canvas space
@@ -308,17 +306,7 @@ export class SolsticeRenderer {
       this.toCtx.setTransform(1, 0, 0, 1, 0, 0);
       this.toCtx.clearRect(0, 0, this.toBuffer.width, this.toBuffer.height);
       this.toCtx.setTransform(scaleX, 0, 0, scaleY, sx * scaleX, sy * scaleY);
-      this.renderWorldPass(
-        this.toCtx,
-        sim.level,
-        sw.toReality,
-        sim.time,
-        sim.player.x,
-        sim.player.y,
-        sim.shards,
-        sim.player.phaseLockDenyTimer,
-        sim
-      );
+      this.renderShared(this.toCtx, sim, sw.toReality);
       this.toCtx.restore();
 
       // Blit 1:1 pixel-aligned buffers WITH the active mobile zoom applied (zero zoom snap on shift!)
@@ -364,17 +352,7 @@ export class SolsticeRenderer {
       ctx.restore();
     } else {
       ctx.translate(sx, sy);
-      this.renderWorldPass(
-        ctx,
-        sim.level,
-        sim.reality,
-        sim.time,
-        sim.player.x,
-        sim.player.y,
-        sim.shards,
-        sim.player.phaseLockDenyTimer,
-        sim
-      );
+      this.renderShared(ctx, sim, sim.reality);
     }
 
     // Crisp subtle atmospheric vignette
@@ -456,6 +434,62 @@ export class SolsticeRenderer {
     }
   }
 
+  /**
+   * The world as player 1 sees it. In co-op player 2 is in the other reality, so they carry a
+   * circle of it with them. Where the two stand close together each keeps their own side.
+   */
+  private renderShared(ctx: CanvasRenderingContext2D, sim: GameSimulation, reality: Reality): void {
+    const pass = (r: Reality, deny: number): void =>
+      this.renderWorldPass(ctx, sim.level, r, sim.time, sim.player.x, sim.player.y, sim.shards, deny, sim);
+    pass(reality, sim.player.phaseLockDenyTimer);
+    const p2 = sim.player2;
+    if (sim.twoPlayerMode !== 'coop' || !p2 || p2.dead) return;
+    const other: Reality = reality === 'solar' ? 'eclipse' : 'solar';
+    const ox = -Math.round(sim.camera.x);
+    const oy = Math.round(GRID_Y_OFFSET - sim.camera.y);
+    const x = p2.x + p2.w / 2 + ox;
+    const y = p2.y + p2.h / 2 + oy;
+    const radius = 158 + Math.sin(sim.time * 1.7) * 3;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, TAU);
+    ctx.clip();
+    const dx = sim.player.x + sim.player.w / 2 + ox - x;
+    const dy = sim.player.y + sim.player.h / 2 + oy - y;
+    const apart = Math.hypot(dx, dy);
+    const shared = !sim.player.dead && apart < radius * 2;
+    // Half the way to player 1, drawn as a line across the circle
+    const turn = apart > 1 ? Math.atan2(dy, dx) : 0;
+    if (shared) {
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      ctx.beginPath();
+      ctx.rect(-radius - 4, -radius - 4, radius + 4 + Math.max(7, apart / 2), radius * 2 + 8);
+      ctx.clip();
+      ctx.rotate(-turn);
+      ctx.translate(-x, -y);
+    }
+    pass(other, p2.phaseLockDenyTimer);
+    ctx.restore();
+
+    // A thin rim of light in the colour of player 2's side
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turn);
+    const cut = shared ? Math.max(7, apart / 2) : radius;
+    const open = cut < radius ? Math.acos(cut / radius) : 0;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, open, TAU - open);
+    if (open > 0) ctx.closePath();
+    ctx.strokeStyle = other === 'solar' ? '#FFD98A' : '#8FF3EC';
+    for (const [wide, strong] of [[9, 0.12], [4, 0.22], [1.4, 0.75]]) {
+      ctx.globalAlpha = strong;
+      ctx.lineWidth = wide;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private renderWorldPass(
     ctx: CanvasRenderingContext2D,
     level: LevelData,
@@ -484,6 +518,8 @@ export class SolsticeRenderer {
       sim.twoPlayerMode === 'versus'
         ? { x: sim.camera.x, y: 0, w: INTERNAL_WIDTH, h: level.rows * 32 }
         : { x: sim.camera.x, y: sim.camera.y, w: INTERNAL_WIDTH, h: INTERNAL_HEIGHT };
+    // They stand in a chasm, so its walls and the ground go in front of them
+    drawStatues(ctx, sim.statues, reality, time, view);
     drawTiles(ctx, level, pal, reality, time, shards, denyTimer, {
       relicOwned: sim.relicAlreadyOwned,
       relicCollected: sim.relicCollected,
@@ -493,6 +529,7 @@ export class SolsticeRenderer {
       bloomAges: sim.bloomAges,
       crumbleMap: sim.crumbleMap,
       dashOrbs: sim.dashOrbs,
+      ruins: sim.ruins,
       effects: GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity,
       swimmers: people,
       view,
@@ -522,6 +559,10 @@ export class SolsticeRenderer {
       drawRestSpot(ctx, spot, reality, time, lit, sim.player.sitting ?? 0, GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity);
       drawSitPrompt(ctx, sim.world.bench, sim.sitPrompt, this.cssPerUnit);
     }
+    if (sim.talkPrompt > 0) {
+      const floorY = Math.round((sim.player.y + sim.player.h) / TILE_SIZE) * TILE_SIZE;
+      drawSitPrompt(ctx, { x: sim.player.x + sim.player.w / 2, floorY }, sim.talkPrompt, this.cssPerUnit, 'Next');
+    }
     const frame = this.speechFrame;
     const camX = Math.round(sim.camera.x);
     const camY = Math.round(sim.camera.y - GRID_Y_OFFSET);
@@ -539,7 +580,8 @@ export class SolsticeRenderer {
         top: frame.top + camY,
         bottom: frame.bottom + camY,
       },
-      [sim.player, ...(sim.player2 ? [sim.player2] : []), ...sim.enemies]
+      [sim.player, ...(sim.player2 ? [sim.player2] : []), ...sim.enemies],
+      sim.makerTalk
     );
 
     // All 5 dual-reality enemy archetypes + turret projectiles
@@ -885,7 +927,8 @@ export class SolsticeRenderer {
     );
     ctx.restore();
     // The near side of the water covers whoever is in it
-    if (reality === 'solar') drawWaterFront(ctx, level, view);
+    if (reality === 'solar') drawWaterFront(ctx, level, view, time, GRAPHICS_PRESETS[this.graphicsPreset].weatherDensity);
+    else drawShadowFront(ctx, level, time, view, people);
     if (sim.twoPlayerMode !== 'off' && !sim.player.dead) {
       ctx.save();
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
@@ -1093,11 +1136,15 @@ export class SolsticeRenderer {
         const t = sim.level.tiles[r][c];
         const x = (c + 0.5) * 32;
         const y = (r + 0.5) * 32;
-        if (t === 'SOLAR_SPIKE' || t === 'ECLIPSE_SPIKE') add(x, y + 8, 58, 0.6);
+        if (t === 'SOLAR_SPIKE' || t === 'ECLIPSE_SPIKE' || t === 'THORNS') add(x, y + 8, 58, 0.6);
         else if (t === 'LAMP') add(x, y, 40, 0.4);
         else if (t === 'LOCKED_GATE' || t === 'SEALED_GATE' || t === 'BREAKABLE_WALL') add(x, y, 58, 0.42);
         else if (t === 'THERMAL_UPDRAFT') add(x, y, 56, 0.3);
         else if (t === 'SOLAR_SOLID' || t === 'ECLIPSE_SOLID' || t === 'CRUMBLE_BLOCK') add(x, y, 44, 0.4);
+        // Running water carries some light of its own
+        else if (flowOf(t) !== 0 && flowOf(sim.level.tiles[r - 1][c]) === 0) add(x, y + 22, 88, reality === 'solar' ? 0.34 : 0.28);
+        else if (t === 'SUN_DOOR') add(x, y, reality === 'solar' ? 110 : 54, reality === 'solar' ? 0.55 : 0.4);
+        else if (t === 'SHADOW_GAP') add(x, y, 52, 0.36);
       }
     }
     for (const s of sim.shards) if (!s.collected) add((s.col + 0.5) * 32, (s.row + 0.5) * 32, 74, 0.8);

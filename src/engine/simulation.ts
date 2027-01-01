@@ -7,14 +7,18 @@ import {
   DASH_ORB_RESPAWN,
   DEATH_DURATION,
   HITSTOP_DURATION,
+  PHASE_COOLDOWN,
   PHASE_SHOCKWAVE_DURATION,
   SHAKE_DECAY,
   TILE_SIZE,
 } from './constants';
-import { createEnemiesFromLevel, resetEnemies, stepEnemies } from './enemies';
-import { findSpeaker, placeNpcs } from './speech';
+import { layoutMark } from './ghosts';
+import { createEnemiesFromLevel, resetEnemies, stepEnemiesFor, type Prey } from './enemies';
+import { conversationIn, findSpeaker, MAP_ARRIVES, placeNpcs, readingTime, type MakerTalk } from './speech';
 import { ParticleSystem } from './particles';
-import { createPlayerAt, findSpawnTile, stepPlayerPhysics, updateScarf } from './physics';
+import { attemptPhaseShift, createPlayerAt, findSpawnTile, getTileAt, overlapsSolid, stepPlayerPhysics, updateScarf } from './physics';
+import { ruinsOf, stepRuins } from './ruins';
+import { createStatues, crownOf, standsBefore, stepStatue, type Statue } from './statues';
 import type {
   CrumbleBlockState,
   DashOrbState,
@@ -48,12 +52,17 @@ import {
   doorUnderPlayer,
   HURT_INVULN,
   isSafeGround,
+  mergeWorldProgress,
   MAX_HEARTS,
   ROOM_BANNER_TIME,
   type Arrival,
   type WorldDef,
   type WorldProgress,
 } from './world';
+
+/** After coming back beside a partner, enemies leave you alone for a moment */
+const REJOIN_GUARD = 1.2;
+const flip = (r: Reality): Reality => (r === 'solar' ? 'eclipse' : 'solar');
 
 /** Live state of an Explore run (null while playing Trials, custom levels or the editor). */
 export interface WorldRun {
@@ -72,6 +81,8 @@ export interface WorldRun {
   /** When this room's lever was pulled, in game time; -99 long ago */
   leverAt: number;
   notice: { text: string; t: number } | null;
+  /** What the mapmaker of this room has to say, how far they are, and whether they are being listened to */
+  talk: { lines: string[]; at: number; t: number; gives: boolean; near: number };
   /** Set while the traveler rests; hearts come back one at a time */
   sit: { t: number; nextHeart: number } | null;
   upHeld: boolean;
@@ -84,6 +95,10 @@ export interface SoundHooks {
   onLand?: (impact: number) => void;
   onBounce?: () => void;
   onCrumble?: () => void;
+  /** A ruin close by begins to rise, stands whole, or falls apart */
+  onRuins?: (what: 'rise' | 'stand' | 'fall') => void;
+  /** `near` is 1 right beside it, 0 out of earshot */
+  onStatue?: (what: 'wake' | 'sleep' | 'step', near: number) => void;
   /** Something breakable broke */
   onSmash?: (material: Material) => void;
   /** A bell or a chime was touched; pitch 0 to 1 */
@@ -145,6 +160,10 @@ export class GameSimulation {
   public player: PlayerState;
   public shards: ShardCoord[] = [];
   public crumbleMap = new Map<string, CrumbleBlockState>();
+  /** How far the ruins of this room have built themselves up: 0 rubble, 1 whole */
+  public ruins = 0;
+  /** Statues that wake in the Moon */
+  public statues: Statue[] = [];
   /** Pots, crates, bells and the like in the rooms of Explore */
   public props = new PropWorld();
   public dashOrbs: DashOrbState[] = [];
@@ -197,6 +216,17 @@ export class GameSimulation {
   public p2StyleId = 'sable';
   public twoPlayerMode: 'off' | 'coop' | 'versus' = 'off';
   public player2: PlayerState | null = null;
+  /** Player 2 has a reality of their own: always the other one in co-op, any in versus */
+  private readonly realityRef2: { value: Reality } = { value: 'eclipse' };
+  /** Where player 2 comes back in versus */
+  private spawn2 = { col: 2, row: 14 };
+  public checkpointKey2: string | null = null;
+  /** Last ground of each player that is safe in both realities: where a partner can join them */
+  private footing: [{ x: number; y: number } | null, { x: number; y: number } | null] = [null, null];
+  /** Seconds during which enemies can't hurt a player who has just come back (two players only) */
+  public guard: [number, number] = [0, 0];
+  /** How far a swap moves the partner out of a wall they only touch */
+  private partnerNudge = { dx: 0, dy: 0 };
   public winner: 1 | 2 | null = null;
   public bossFireTimer = 2.0;
   public bossX = 480;
@@ -280,6 +310,11 @@ export class GameSimulation {
     return this.realityRef.value;
   }
 
+  /** The reality player 2 is in */
+  public get reality2(): Reality {
+    return this.realityRef2.value;
+  }
+
   public setSoundHooks(hooks: SoundHooks): void {
     this.soundHooks = hooks;
   }
@@ -331,6 +366,9 @@ export class GameSimulation {
     if (opts?.arrive) this.player.facing = opts.arrive.facing;
     this.shards = [];
     this.crumbleMap.clear();
+    // Whoever walks in from the Moon finds them standing
+    this.ruins = this.realityRef.value === 'eclipse' ? 0.999 : 0;
+    this.statues = createStatues(level.id, this.realityRef.value, this.spawnCol);
     this.dashOrbs = [];
     this.bloomAges.clear();
     this.enemies = createEnemiesFromLevel(level);
@@ -403,10 +441,15 @@ export class GameSimulation {
     this.particles.clear();
     this.shockwave.active = false;
     this.winner = null;
+    this.spawn2 = { col: this.spawnCol, row: this.spawnRow };
+    this.checkpointKey2 = null;
+    this.footing = [null, null];
+    this.guard = [0, 0];
     if (this.twoPlayerMode !== 'off') {
       this.player2 = createPlayerAt(this.spawnCol, this.spawnRow);
       this.player2.x += 12;
       this.player.x = Math.max(4, this.player.x - 10);
+      this.resetReality2();
       snapCameraToPlayer(this.camera2, this.level, this.player2);
     } else {
       this.player2 = null;
@@ -488,6 +531,7 @@ export class GameSimulation {
       lever: null,
       leverAt: -99,
       notice: null,
+      talk: { lines: [], at: 0, t: 0, gives: false, near: 0 },
       sit: null,
       upHeld: false,
     };
@@ -495,6 +539,21 @@ export class GameSimulation {
     this.deaths = progress.deaths;
     this.enterRoom(progress.room, progress.door, 'solar');
     this.world.fade = { phase: 'in', t: 0 };
+  }
+
+  /** Progress from the cloud arrived while Explore was already running: add it to the run */
+  public takeInProgress(progress: WorldProgress): void {
+    const w = this.world;
+    if (!w) return;
+    if (progress.restartedAt !== w.progress.restartedAt) {
+      // Started over on another device: the run that was open here is the old one
+      const mode = this.mode;
+      this.startWorld(w.def, progress);
+      this.mode = mode;
+      return;
+    }
+    const merged = mergeWorldProgress(w.progress, progress)!;
+    for (const list of ['visited', 'shards', 'broken', 'opened', 'lamps', 'maps'] as const) w.progress[list] = merged[list];
   }
 
   /** 1 = fully black (mid door transition), 0 = clear */
@@ -538,7 +597,72 @@ export class GameSimulation {
     w.lever = findLever(w.def, room);
     w.leverAt = -99;
     w.sit = null;
+    const met = p.maps.includes(room.room!.biome);
+    w.talk = { lines: conversationIn(roomId, met), at: 0, t: 0, gives: !met, near: 0 };
     this.saveWorld();
+  }
+
+  /** Whether there is a map to look at: of this area, or of any. If not, a hint says how to get one */
+  public askForMap(of: 'area' | 'world'): boolean {
+    const w = this.world;
+    const biome = this.level.room?.biome;
+    if (!w || !biome) return false;
+    if (of === 'world' ? w.progress.maps.length > 0 : w.progress.maps.includes(biome)) return true;
+    w.notice = { text: 'No map of this area yet. Listen for the humming.', t: NOTICE_TIME };
+    return false;
+  }
+
+  /**
+   * The mapmaker talks to whoever stays near, and holds out the map of the area at the end. Walking
+   * away interrupts them: they start that part again when the traveler is back.
+   */
+  private stepTalk(w: WorldRun, dt: number): void {
+    const { talk } = w;
+    if (talk.lines.length === 0) return;
+    const heard = findSpeaker(placeNpcs(this.level, this.player.x, this.player.y));
+    talk.near = heard?.npc.kind === 'mapmaker' && !this.player.dead ? heard.near : 0;
+    if (talk.near === 0) {
+      if (talk.t < readingTime(talk.lines[talk.at])) talk.t = 0;
+      return;
+    }
+    talk.t += dt;
+    if (talk.at < talk.lines.length - 1) {
+      if (talk.t >= readingTime(talk.lines[talk.at])) {
+        talk.at++;
+        talk.t = 0;
+      }
+      return;
+    }
+    const biome = this.level.room?.biome;
+    if (!talk.gives || talk.t < MAP_ARRIVES || !biome || w.progress.maps.includes(biome)) return;
+    w.progress.maps.push(biome);
+    w.notice = { text: `You have the map of ${biome}.`, t: NOTICE_TIME };
+    this.particles.emitRelicPickup(this.player.x + this.player.w / 2, this.player.y + 8, '#FFF0C8');
+    this.soundHooks.onHeart?.(4);
+    this.saveWorld();
+  }
+
+  /** Where the conversation stands; null where there is no mapmaker */
+  public get makerTalk(): MakerTalk | null {
+    const talk = this.world?.talk;
+    if (!talk || talk.lines.length === 0) return null;
+    const line = talk.lines[talk.at];
+    const last = talk.at === talk.lines.length - 1;
+    return {
+      line,
+      at: talk.at,
+      of: talk.lines.length,
+      t: talk.t,
+      speaking: talk.near > 0 && !(last && talk.t >= readingTime(line)),
+      gives: last && talk.gives,
+    };
+  }
+
+  /** How clearly the sign for "go on" shows: 1 while there is more to hear */
+  public get talkPrompt(): number {
+    const talk = this.world?.talk;
+    if (!talk || talk.at >= talk.lines.length - 1 || !this.player.grounded) return 0;
+    return Math.min(1, talk.near * 4);
   }
 
   /** Re-apply what the player already did in this room (called while loading it). */
@@ -598,7 +722,7 @@ export class GameSimulation {
     return dy > 4 ? 0 : Math.max(0, Math.min(1, (BENCH_REACH + 10 - dx) / 10));
   }
 
-  /** Up is also what the pilgrim does with their hands: pull a lever, or sit down on a bench. */
+  /** Up is also what the pilgrim does with their hands: pull a lever, sit down on a bench, or nod to go on. */
   private stepHands(w: WorldRun, input: InputState, dt: number): InputState {
     const up = input.moveY < -0.5;
     const upPressed = up && !w.upHeld;
@@ -609,6 +733,12 @@ export class GameSimulation {
       this.particles.emitWallSpark(w.lever!.x, w.lever!.floorY - 12, 1, this.realityRef.value);
       this.soundHooks.onCheckpoint?.();
       this.openWorldGate(w, w.lever!.opens);
+      return { ...input, jumpPressed: false, jumpHeld: false };
+    }
+    if (upPressed && !w.sit && Math.abs(input.moveX) <= 0.3 && this.talkPrompt >= 1) {
+      // Heard enough of this part
+      w.talk.at++;
+      w.talk.t = 0;
       return { ...input, jumpPressed: false, jumpHeld: false };
     }
     return this.stepBench(w, input, dt, upPressed);
@@ -775,6 +905,48 @@ export class GameSimulation {
     this.emitSnapshot();
   }
 
+  /** Statues walk, and take along whoever stands on them */
+  private moveStatues(dt: number): void {
+    const p = this.player;
+    for (const s of this.statues) {
+      const slab = crownOf(s);
+      const rides = p.grounded && Math.abs(p.y + p.h - slab.y) < 1 && p.x + p.w > slab.x0 && p.x < slab.x1;
+      const { dx, sound } = stepStatue(s, this.realityRef.value, dt);
+      if (rides && !overlapsSolid(this.level, p.x + dx, p.y, p.w, p.h, this.realityRef.value, this.crumbleMap)) p.x += dx;
+      if (!sound) continue;
+      const near = Math.max(0, 1 - Math.hypot(p.x - s.x, p.y - s.y) / 620);
+      if (near === 0) continue;
+      this.soundHooks.onStatue?.(sound, near);
+      // Dust comes down from its shoulders
+      if (sound !== 'step') for (const side of [-1, 1]) this.particles.emitLandDust(s.x + side * 104, s.y + 130, 300, this.realityRef.value);
+      if (near > 0.5) this.addShake(sound === 'step' ? 1 : 1.8, 0, 1);
+    }
+  }
+
+  private moveRuins(dt: number): void {
+    const before = this.ruins;
+    this.ruins = stepRuins(before, dt, this.level, this.realityRef.value, this.player, this.crumbleMap);
+    if (this.ruins === before) return;
+    const px = this.player.x + this.player.w / 2;
+    const py = this.player.y + this.player.h / 2;
+    const near = ruinsOf(this.level).filter(
+      (r) =>
+        Math.abs(((r.c0 + r.c1 + 1) / 2) * TILE_SIZE - px) < 560 && Math.abs(((r.r0 + r.r1 + 1) / 2) * TILE_SIZE - py) < 420
+    );
+    if (near.length === 0) return;
+    if (before === 0) this.soundHooks.onRuins?.('rise');
+    else if (before === 1) this.soundHooks.onRuins?.('fall');
+    else if (this.ruins === 1 && before < 0.99) {
+      this.soundHooks.onRuins?.('stand');
+      this.addShake(1.4, 0, 1);
+      for (const r of near) {
+        for (const c of [r.c0, (r.c0 + r.c1) / 2, r.c1]) {
+          this.particles.emitLandDust((c + 0.5) * TILE_SIZE, (r.r1 + 1) * TILE_SIZE, 260, 'eclipse');
+        }
+      }
+    }
+  }
+
   /** Walls that belong together break together, and stay broken for good. */
   private breakWorldWall(col: number, row: number): void {
     const w = this.world;
@@ -805,6 +977,8 @@ export class GameSimulation {
       this.player2 = createPlayerAt(this.spawnCol, this.spawnRow);
       this.player2.x += 12;
       this.player.x = Math.max(4, this.player.x - 10);
+      this.resetReality2();
+      this.guard = [REJOIN_GUARD, REJOIN_GUARD];
     }
     this.shockwave.active = false;
     // Restore all crumbling blocks & dash orbs on respawn
@@ -825,6 +999,231 @@ export class GameSimulation {
       this.realityRef.value
     );
     this.soundHooks.onSetReality?.(this.realityRef.value);
+  }
+
+  // ------------------------------------------------------------ two players
+
+  private resetReality2(): void {
+    this.realityRef2.value = this.twoPlayerMode === 'coop' ? flip(this.realityRef.value) : this.level.startingReality;
+  }
+
+  /** In co-op a swap moves both, so it is refused when it would leave the partner inside a wall */
+  private askPartner(input: InputState, me: PlayerState, partner: PlayerState | null, partnerReality: Reality): InputState {
+    this.partnerNudge = { dx: 0, dy: 0 };
+    if (this.twoPlayerMode !== 'coop' || !input.shiftPressed || !partner || partner.dead || me.phaseCooldownTimer > 0) return input;
+    const res = attemptPhaseShift({ ...partner, phaseCooldownTimer: 0 }, this.level, partnerReality, this.crumbleMap);
+    if (res.status === 'shifted' || res.status === 'nudged') {
+      this.partnerNudge = { dx: res.dx, dy: res.dy };
+      return input;
+    }
+    me.phaseLockDenyTimer = 0.35;
+    partner.phaseLockDenyTimer = 0.35;
+    this.soundHooks.onShiftDenied?.();
+    this.addShake(1.5, 1, 0);
+    return { ...input, shiftPressed: false };
+  }
+
+  /** The other half of a co-op swap */
+  private swapPartner(partner: PlayerState, ref: { value: Reality }): void {
+    if (this.twoPlayerMode !== 'coop') return;
+    ref.value = flip(ref.value);
+    if (partner.dead) return;
+    partner.x += this.partnerNudge.dx;
+    partner.y += this.partnerNudge.dy;
+    partner.phaseCooldownTimer = PHASE_COOLDOWN;
+    partner.grounded = overlapsSolid(this.level, partner.x, partner.y + 1, partner.w, partner.h, ref.value, this.crumbleMap);
+  }
+
+  private rememberFooting(i: 0 | 1, p: PlayerState): void {
+    if (p.dead || !isSafeGround(this.level, p)) return;
+    // The partner may come back in the other reality, where thorns could be waiting
+    const row = Math.floor((p.y + p.h / 2) / TILE_SIZE);
+    for (const x of [p.x, p.x + p.w - 1]) {
+      const t = getTileAt(this.level, Math.floor(x / TILE_SIZE), row);
+      if (t === 'SOLAR_SPIKE' || t === 'ECLIPSE_SPIKE' || t === 'THORNS') return;
+    }
+    this.footing[i] = { x: p.x, y: p.y };
+  }
+
+  private placeAt(i: 0 | 1, at: { x: number; y: number }): PlayerState {
+    const p = createPlayerAt(Math.floor(at.x / TILE_SIZE), Math.floor(at.y / TILE_SIZE));
+    p.x = at.x;
+    p.y = at.y;
+    this.guard[i] = REJOIN_GUARD;
+    if (i === 0) this.player = p;
+    else this.player2 = p;
+    this.particles.emitReform(p.x + p.w / 2, p.y + p.h / 2, i === 0 ? this.realityRef.value : this.realityRef2.value);
+    return p;
+  }
+
+  /**
+   * A fallen player returns: in co-op beside the partner, and only when both are down to the
+   * checkpoint. In versus each returns to their own checkpoint, and the other runs on.
+   */
+  private comeBack(who: 1 | 2): void {
+    const i = who === 1 ? 0 : 1;
+    if (this.twoPlayerMode === 'versus') {
+      const at = who === 1 ? { col: this.spawnCol, row: this.spawnRow } : this.spawn2;
+      (who === 1 ? this.realityRef : this.realityRef2).value = this.level.startingReality;
+      const p = this.placeAt(i, createPlayerAt(at.col, at.row));
+      snapCameraToPlayer(who === 1 ? this.camera : this.camera2, this.level, p);
+      if (who === 1) this.soundHooks.onSetReality?.(this.realityRef.value);
+      return;
+    }
+    const partner = who === 1 ? this.player2 : this.player;
+    if (!partner || partner.dead) {
+      if (!partner || partner.deathTimer <= 0) this.respawnAtSpawn();
+      return;
+    }
+    const at = this.footing[1 - i];
+    // The partner hasn't stood on firm ground yet: wait until they do
+    if (at) this.placeAt(i, at);
+  }
+
+  /** Co-op shares one picture: whoever is left too far behind is brought to the other */
+  private keepTogether(a: PlayerState, b: PlayerState): void {
+    const dx = Math.abs(a.x - b.x);
+    const dy = Math.abs(a.y - b.y);
+    if (dx <= 680 && dy <= 430) return;
+    const leader = a.x > b.x ? 0 : 1;
+    const ahead = leader === 0 ? a : b;
+    const at = this.footing[leader];
+    if (at && Math.abs(at.x - ahead.x) < 400 && Math.abs(at.y - ahead.y) < 300) this.placeAt(leader === 0 ? 1 : 0, at);
+  }
+
+  public killPlayer2(cause: DeathCause): void {
+    const p2 = this.player2;
+    if (!p2 || p2.dead) return;
+    p2.dead = true;
+    p2.deathTimer = DEATH_DURATION;
+    p2.deathCause = cause;
+    p2.deathX = p2.x + p2.w / 2;
+    p2.deathY = p2.y + p2.h / 2;
+    this.particles.emitDeathShatter(p2.deathX, p2.deathY, this.realityRef2.value);
+    this.soundHooks.onDeath?.(cause);
+  }
+
+  /** Everything player 2 does in one step. True when that ended the level */
+  private stepPlayer2(p2: PlayerState, input: InputState, dt: number): boolean {
+    if (p2.dead) {
+      p2.deathTimer -= dt;
+      if (p2.deathTimer <= 0) this.comeBack(2);
+      return false;
+    }
+    input = this.askPartner(input, p2, this.player, this.realityRef.value);
+    const before = this.realityRef2.value;
+    const wasGrounded = p2.grounded;
+    const ev = stepPlayerPhysics(p2, input, this.level, this.realityRef2, this.shards, dt, {
+      crumbleMap: this.crumbleMap,
+      dashOrbs: this.dashOrbs,
+    });
+    updateScarf(p2, dt);
+    const reality = this.realityRef2.value;
+    const x = p2.x + p2.w / 2;
+    const y = p2.y + p2.h / 2;
+    const feet = p2.y + p2.h;
+    if (reality !== before) this.swapPartner(this.player, this.realityRef);
+    this.rememberFooting(1, p2);
+
+    if (ev.shifted) {
+      if (this.twoPlayerMode === 'coop') {
+        this.shockwave = {
+          active: true,
+          originX: x - this.camera.x,
+          originY: y - this.camera.y,
+          fromReality: reality,
+          toReality: before,
+          elapsed: 0,
+          duration: PHASE_SHOCKWAVE_DURATION,
+        };
+        this.soundHooks.onSetReality?.(this.realityRef.value);
+      }
+      this.particles.emitPhaseShiftBurst(x, y, reality);
+      this.soundHooks.onShift?.(reality);
+    }
+    if (ev.shiftDenied) this.soundHooks.onShiftDenied?.();
+    if (ev.jumped || ev.wallJumped) {
+      this.particles.emitJumpPuff(x, ev.jumped ? feet : y + 4, reality);
+      this.soundHooks.onJump?.();
+    }
+    if (ev.landed && ev.landImpact > 140) {
+      if (!p2.inWater) this.particles.emitLandDust(x, feet, ev.landImpact, reality);
+      this.soundHooks.onLand?.(ev.landImpact);
+    }
+    if (ev.dashed) {
+      this.particles.emitDash(x, y, ev.dashDirX, ev.dashDirY, wasGrounded ? feet : null, reality);
+      this.soundHooks.onDash?.();
+    }
+    if (ev.enteredWater || ev.exitedWater) {
+      this.soundHooks.onSplash?.();
+      this.particles.emitSplash(x, p2.y + (ev.enteredWater ? p2.h : 4));
+    }
+    if (ev.bounced) {
+      this.bloomAges.set(`${Math.floor(ev.bounceX / TILE_SIZE)},${Math.floor(ev.bounceY / TILE_SIZE)}`, 0);
+      this.particles.emitBloomBurst(ev.bounceX, ev.bounceY, reality);
+      this.soundHooks.onBounce?.();
+    }
+    if (ev.refilledOrb) {
+      const { col, row } = ev.refilledOrb;
+      const orb = this.dashOrbs.find((o) => o.col === col && o.row === row);
+      if (orb) orb.respawnTimer = DASH_ORB_RESPAWN;
+      this.soundHooks.onOrbRefill?.();
+    }
+    for (const key of ev.crumbledKeys) {
+      const cb = this.crumbleMap.get(key);
+      if (cb && cb.state === 'solid') {
+        cb.state = 'shaking';
+        cb.timer = CRUMBLE_DELAY;
+      }
+    }
+    if (ev.collectedShards.length > 0) {
+      for (const s of ev.collectedShards) {
+        this.particles.emitShardPickup((s.col + 0.5) * TILE_SIZE, (s.row + 0.5) * TILE_SIZE, '#FFFFFF');
+      }
+      this.soundHooks.onShard?.(this.shards.filter((s) => s.collected).length, this.shards.length);
+    }
+    if (ev.checkpointHit) {
+      const { col, row } = ev.checkpointHit;
+      const key = `${col},${row}`;
+      const shared = this.twoPlayerMode === 'coop';
+      if ((shared ? this.activeCheckpointKey : this.checkpointKey2) !== key) {
+        this.spawn2 = { col, row };
+        this.checkpointKey2 = key;
+        if (shared) {
+          this.activeCheckpointKey = key;
+          this.spawnCol = col;
+          this.spawnRow = row;
+        }
+        this.particles.emitRelicPickup((col + 0.5) * TILE_SIZE, (row + 0.5) * TILE_SIZE, '#38F2E6');
+        this.soundHooks.onCheckpoint?.();
+      }
+    }
+    if (ev.died) {
+      this.killPlayer2(ev.deathCause ?? 'spike');
+    } else if (ev.reachedPortal) {
+      this.finishLevel(2);
+      return true;
+    }
+    return false;
+  }
+
+  /** Enemies and what they shoot, for everyone who is alive. True when player 1 can't go on this step */
+  private stepThreats(dt: number): boolean {
+    if (this.enemies.length === 0 && this.projectiles.length === 0) return false;
+    const prey: Prey[] = [];
+    if (!this.player.dead) prey.push({ player: this.player, reality: this.realityRef.value });
+    if (this.player2 && !this.player2.dead) prey.push({ player: this.player2, reality: this.realityRef2.value });
+    const res = stepEnemiesFor(this.enemies, this.projectiles, this.level, prey, dt);
+    if (res.firedTurret) this.soundHooks.onTurretFire?.();
+    if (res.phaseDodges.length > 0) {
+      for (const pos of res.phaseDodges) this.particles.emitPhaseShiftBurst(pos.x, pos.y, this.realityRef.value);
+      this.soundHooks.onPhaseDodge?.();
+    }
+    if (this.player2 && res.hit.includes(this.player2) && this.guard[1] <= 0) this.killPlayer2('enemy');
+    if (!res.hit.includes(this.player) || (this.player2 && this.guard[0] > 0)) return false;
+    if (this.world) this.loseHeart('enemy');
+    else this.triggerDeath('enemy');
+    return this.player.dead || !this.world;
   }
 
   public triggerDeath(cause: DeathCause): void {
@@ -934,6 +1333,7 @@ export class GameSimulation {
       }
       if (w.notice && (w.notice.t -= dt) <= 0) w.notice = null;
       input = this.stepHands(w, input, dt);
+      this.stepTalk(w, dt);
     }
 
     if (this.relicToastTimer > 0) {
@@ -964,16 +1364,7 @@ export class GameSimulation {
       updateCamera(this.camera, this.level, this.player, dt);
       updateCamera(this.camera2, this.level, this.player2, dt);
     } else if (this.twoPlayerMode === 'coop' && this.player2 && !this.player2.dead && !this.player.dead) {
-      const sepX = Math.abs(this.player.x - this.player2.x);
-      if (sepX > 680) {
-        const leader = this.player.x > this.player2.x ? this.player : this.player2;
-        const trailer = leader === this.player ? this.player2 : this.player;
-        trailer.x = leader.x - leader.facing * 26;
-        trailer.y = leader.y - 6;
-        trailer.vx = leader.vx * 0.5;
-        trailer.vy = 0;
-        this.particles.emitPhaseShiftBurst(trailer.x + trailer.w / 2, trailer.y + trailer.h / 2, this.realityRef.value);
-      }
+      this.keepTogether(this.player, this.player2);
       const midPlayer = {
         ...this.player,
         x: (this.player.x + this.player2.x) * 0.5,
@@ -982,86 +1373,13 @@ export class GameSimulation {
       };
       updateCamera(this.camera, this.level, midPlayer, dt);
     } else {
-      updateCamera(this.camera, this.level, this.player, dt, input.moveY);
+      // In co-op the picture stays with whoever is still standing
+      const seen = this.twoPlayerMode === 'coop' && this.player2 && this.player.dead && !this.player2.dead ? this.player2 : this.player;
+      updateCamera(this.camera, this.level, seen, dt, input.moveY, this.statues.some((s) => standsBefore(s, seen.x, seen.y)) ? 90 : 0);
     }
 
-    // Step Player 2 in Local 2-Player Co-Op / Versus
-    if (this.twoPlayerMode !== 'off' && this.player2 && input2) {
-      const p2 = this.player2;
-      if (p2.dead) {
-        p2.deathTimer -= dt;
-        if (p2.deathTimer <= 0) {
-          const respawnX = this.activeCheckpointKey
-            ? Number(this.activeCheckpointKey.split(',')[0])
-            : this.spawnCol;
-          const respawnY = this.activeCheckpointKey
-            ? Number(this.activeCheckpointKey.split(',')[1])
-            : this.spawnRow;
-          this.player2 = createPlayerAt(respawnX, respawnY);
-          this.player2.x += 12;
-        }
-      } else {
-        const prevR2 = this.realityRef.value;
-        const p2Grounded = p2.grounded;
-        const ev2 = stepPlayerPhysics(
-          p2,
-          input2,
-          this.level,
-          this.realityRef,
-          this.shards,
-          dt,
-          { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs }
-        );
-        updateScarf(p2, dt);
-        if (ev2.jumped || ev2.wallJumped) this.soundHooks.onJump?.();
-        if (ev2.dashed) {
-          this.particles.emitDash(
-            p2.x + p2.w / 2,
-            p2.y + p2.h / 2,
-            ev2.dashDirX,
-            ev2.dashDirY,
-            p2Grounded ? p2.y + p2.h : null,
-            this.realityRef.value
-          );
-          this.soundHooks.onDash?.();
-        }
-        if (ev2.bounced) this.soundHooks.onBounce?.();
-        if (ev2.shifted) {
-          const p2cx = p2.x + p2.w / 2;
-          const p2cy = p2.y + p2.h / 2;
-          this.shockwave = {
-            active: true,
-            originX: p2cx - this.camera.x,
-            originY: p2cy - this.camera.y,
-            fromReality: prevR2,
-            toReality: this.realityRef.value,
-            elapsed: 0,
-            duration: PHASE_SHOCKWAVE_DURATION,
-          };
-          this.soundHooks.onShift?.(this.realityRef.value);
-          this.soundHooks.onSetReality?.(this.realityRef.value);
-        }
-        for (const key of ev2.crumbledKeys) {
-          const cb = this.crumbleMap.get(key);
-          if (cb && cb.state === 'solid') {
-            cb.state = 'shaking';
-            cb.timer = CRUMBLE_DELAY;
-          }
-        }
-        if (ev2.died) {
-          p2.dead = true;
-          p2.deathTimer = DEATH_DURATION;
-          this.particles.emitDeathShatter(p2.x + p2.w / 2, p2.y + p2.h / 2, this.realityRef.value);
-          this.soundHooks.onDeath?.(ev2.deathCause ?? 'spike');
-        } else if (ev2.reachedPortal) {
-          this.winner = 2;
-          this.mode = 'complete';
-          this.soundHooks.onComplete?.();
-          this.emitSnapshot();
-          return;
-        }
-      }
-    }
+    for (const i of [0, 1] as const) this.guard[i] = Math.max(0, this.guard[i] - dt);
+    if (this.twoPlayerMode !== 'off' && this.player2 && input2 && this.stepPlayer2(this.player2, input2, dt)) return;
 
     // Crisp Cuphead/Hollow Knight Hit-Stop freeze frame on boss strike or parry!
     if (this.hitStopTimer > 0) {
@@ -1168,6 +1486,8 @@ export class GameSimulation {
           if (Math.abs(pcy - this.bossLaserY) < 16 && !this.player.dead) {
             this.triggerDeath('enemy');
           }
+          const p2 = this.player2;
+          if (p2 && !p2.dead && Math.abs(p2.y + p2.h / 2 - this.bossLaserY) < 16) this.killPlayer2('enemy');
         }
 
         // Both bosses fight actively! Hit an Arena SWITCH_PLATE to crack shield & stun for 4s!
@@ -1306,21 +1626,22 @@ export class GameSimulation {
     if (this.world) this.stepProps(dt);
 
     // Interactive Exploration Mechanics (#4b): Dash-shatter BREAKABLE_WALL & step on SWITCH_PLATE!
-    if (!this.player.dead) {
-      const minC = Math.max(0, Math.floor((this.player.x - 6) / TILE_SIZE));
-      const maxC = Math.min(this.level.cols - 1, Math.floor((this.player.x + this.player.w + 6) / TILE_SIZE));
-      const minR = Math.max(0, Math.floor((this.player.y - 4) / TILE_SIZE));
-      const maxR = Math.min(this.level.rows - 1, Math.floor((this.player.y + this.player.h + 4) / TILE_SIZE));
+    for (const p of [this.player, this.player2]) {
+      if (!p || p.dead) continue;
+      const minC = Math.max(0, Math.floor((p.x - 6) / TILE_SIZE));
+      const maxC = Math.min(this.level.cols - 1, Math.floor((p.x + p.w + 6) / TILE_SIZE));
+      const minR = Math.max(0, Math.floor((p.y - 4) / TILE_SIZE));
+      const maxR = Math.min(this.level.rows - 1, Math.floor((p.y + p.h + 4) / TILE_SIZE));
       for (let r = minR; r <= maxR; r++) {
         for (let c = minC; c <= maxC; c++) {
           const tile = this.level.tiles[r][c];
-          if (tile === 'BREAKABLE_WALL' && this.player.dashTimer > 0) {
+          if (tile === 'BREAKABLE_WALL' && p.dashTimer > 0) {
             const key = `${c},${r}`;
             // Check the state, not just the key: a respawn resets entries to 'solid'
             if (this.crumbleMap.get(key)?.state !== 'broken') {
               if (this.world) this.breakWorldWall(c, r);
               this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 999999 });
-              this.addShake(4.5, this.player.dashDirX, this.player.dashDirY);
+              this.addShake(4.5, p.dashDirX, p.dashDirY);
               this.particles.emitLandDust(
                 c * TILE_SIZE + TILE_SIZE / 2,
                 r * TILE_SIZE + TILE_SIZE / 2,
@@ -1369,12 +1690,12 @@ export class GameSimulation {
             const existing = this.crumbleMap.get(key);
             if (!existing || existing.timer <= 0) {
               this.crumbleMap.set(key, { key, col: -1, row: -1, state: 'broken', timer: 0.45 });
-              this.player.vy = -510;
-              this.player.vx = this.player.facing * Math.max(Math.abs(this.player.vx), 260);
-              this.player.dashAvailable = true;
-              this.player.grounded = false;
-              this.player.squashX = 0.72;
-              this.player.squashY = 1.38;
+              p.vy = -510;
+              p.vx = p.facing * Math.max(Math.abs(p.vx), 260);
+              p.dashAvailable = true;
+              p.grounded = false;
+              p.squashX = 0.72;
+              p.squashY = 1.38;
               this.addShake(3.2, 0, -1);
               this.particles.emitPhaseShiftBurst(
                 c * TILE_SIZE + TILE_SIZE / 2,
@@ -1397,16 +1718,17 @@ export class GameSimulation {
 
     // Cuphead-style Parry / Dash-Deflect on enemy & boss projectiles!
     // Dashing through (or stomping) any orb shatters it, bounces you up, refills dash & damages bosses!
-    if (!this.player.dead && this.projectiles.length > 0) {
-      const pcx = this.player.x + this.player.w / 2;
-      const pcy = this.player.y + this.player.h / 2;
-      const isParrying = this.player.dashTimer > 0;
+    for (const p of [this.player, this.player2]) {
+      if (!p || p.dead || this.projectiles.length === 0) continue;
+      const pcx = p.x + p.w / 2;
+      const pcy = p.y + p.h / 2;
+      const isParrying = p.dashTimer > 0;
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const proj = this.projectiles[i];
         if (isParrying && Math.hypot(proj.x - pcx, proj.y - pcy) < proj.radius + 22) {
           this.projectiles.splice(i, 1);
-          this.player.vy = -380;
-          this.player.dashAvailable = true;
+          p.vy = -380;
+          p.dashAvailable = true;
           this.addShake(4, 0, -1);
           this.particles.emitPhaseShiftBurst(proj.x, proj.y, this.realityRef.value);
           this.soundHooks.onBounce?.();
@@ -1458,10 +1780,13 @@ export class GameSimulation {
     if (this.player.dead) {
       this.player.deathTimer -= dt;
       if (this.player.deathTimer <= 0) {
-        if (!this.world) this.respawnAtSpawn();
+        if (this.player2) this.comeBack(1);
+        else if (!this.world) this.respawnAtSpawn();
         else if (this.world.progress.hearts > 0) this.recoverAtSafeGround(this.world);
         else this.returnToRest();
       }
+      // The other player is still out there, and so are the enemies
+      if (this.player2 && !this.player2.dead) this.stepThreats(dt);
       return;
     }
 
@@ -1491,8 +1816,10 @@ export class GameSimulation {
       this.firstLevelHintAlpha = Math.max(0, this.firstLevelHintAlpha - dt * 0.45);
     }
 
+    input = this.askPartner(input, this.player, this.player2, this.realityRef2.value);
     const prevReality = this.realityRef.value;
     const wasGrounded = this.player.grounded;
+    this.moveStatues(dt);
     const events = stepPlayerPhysics(
       this.player,
       input,
@@ -1500,9 +1827,14 @@ export class GameSimulation {
       this.realityRef,
       this.shards,
       dt,
-      { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs }
+      { crumbleMap: this.crumbleMap, dashOrbs: this.dashOrbs, platforms: this.statues.map(crownOf) }
     );
     updateScarf(this.player, dt, this.time);
+    this.moveRuins(dt);
+    if (this.player2) {
+      if (this.realityRef.value !== prevReality) this.swapPartner(this.player2, this.realityRef2);
+      this.rememberFooting(0, this.player);
+    }
 
     const pcx = this.player.x + this.player.w / 2;
     const pcy = this.player.y + this.player.h / 2;
@@ -1590,6 +1922,7 @@ export class GameSimulation {
         this.activeCheckpointKey = kKey;
         this.spawnCol = events.checkpointHit.col;
         this.spawnRow = events.checkpointHit.row;
+        if (this.twoPlayerMode === 'coop') this.spawn2 = { ...events.checkpointHit };
         this.particles.emitRelicPickup(
           events.checkpointHit.col * TILE_SIZE + TILE_SIZE / 2,
           events.checkpointHit.row * TILE_SIZE + TILE_SIZE / 2,
@@ -1703,68 +2036,10 @@ export class GameSimulation {
       }
     }
 
-    // Update dual-reality patrolling enemies, projectiles & near-miss phase dodge juice
-    if (this.enemies.length > 0 || this.projectiles.length > 0) {
-      const enemyRes = stepEnemies(
-        this.enemies,
-        this.projectiles,
-        this.level,
-        this.player,
-        this.realityRef.value,
-        dt
-      );
-      if (enemyRes.firedTurret) {
-        this.soundHooks.onTurretFire?.();
-      }
-      if (enemyRes.phaseDodges.length > 0) {
-        for (const pos of enemyRes.phaseDodges) {
-          this.particles.emitPhaseShiftBurst(pos.x, pos.y, this.realityRef.value);
-        }
-        this.soundHooks.onPhaseDodge?.();
-      }
-      if (enemyRes.hitPlayer) {
-        if (this.world) this.loseHeart('enemy');
-        else this.triggerDeath('enemy');
-        if (this.player.dead || !this.world) return;
-      }
-    }
+    if (this.stepThreats(dt)) return;
 
     if (events.reachedPortal) {
-      this.winner = 1;
-      this.timerRunning = false;
-      this.soundHooks.onComplete?.();
-      const shardsCollected = this.shards.filter((s) => s.collected).length;
-      this.particles.emitShardPickup(pcx, pcy, '#FFD166');
-      this.particles.emitShardPickup(pcx, pcy, '#38F2E6');
-
-      this.currentGhost.push({
-        t: Math.round(this.timerMs),
-        x: Math.round(this.player.x * 10) / 10,
-        y: Math.round(this.player.y * 10) / 10,
-        facing: this.player.facing,
-        reality: this.realityRef.value,
-      });
-
-      if (!this.fromEditor && this.onLevelComplete) {
-        const res = this.onLevelComplete({
-          level: this.level,
-          timeMs: this.timerMs,
-          deaths: this.deaths,
-          shardsCollected,
-          totalShards: this.shards.length,
-          ghostFrames: this.currentGhost,
-        });
-        this.bestTimeMs = res.record.bestTimeMs;
-        this.lowestDeaths = res.record.lowestDeaths;
-        this.isNewBestTime = res.isNewBestTime;
-        this.isNewLowestDeaths = res.isNewLowestDeaths;
-        this.medal = res.medal ?? res.record.medal ?? 'bronze';
-        if (res.isNewBestTime) {
-          this.bestGhost = [...this.currentGhost];
-        }
-      }
-      this.mode = 'complete';
-      this.emitSnapshot();
+      this.finishLevel(1);
       return;
     }
 
@@ -1773,6 +2048,56 @@ export class GameSimulation {
       this.snapshotTimer = 0;
       this.emitSnapshot();
     }
+  }
+
+  /** Somebody reached the portal. In co-op that counts for both; in versus only player 1 keeps records */
+  private finishLevel(by: 1 | 2): void {
+    const p = by === 2 && this.player2 ? this.player2 : this.player;
+    const x = p.x + p.w / 2;
+    const y = p.y + p.h / 2;
+    this.winner = by;
+    if (by === 2 && this.twoPlayerMode === 'versus') {
+      this.timerRunning = false;
+      this.mode = 'complete';
+      this.soundHooks.onComplete?.();
+      this.emitSnapshot();
+      return;
+    }
+    this.timerRunning = false;
+    this.soundHooks.onComplete?.();
+    const shardsCollected = this.shards.filter((s) => s.collected).length;
+    this.particles.emitShardPickup(x, y, '#FFD166');
+    this.particles.emitShardPickup(x, y, '#38F2E6');
+
+    this.currentGhost.push({
+      t: Math.round(this.timerMs),
+      x: Math.round(this.player.x * 10) / 10,
+      y: Math.round(this.player.y * 10) / 10,
+      facing: this.player.facing,
+      reality: this.realityRef.value,
+    });
+
+    this.currentGhost[0].level = layoutMark(this.level);
+    if (!this.fromEditor && this.onLevelComplete) {
+      const res = this.onLevelComplete({
+        level: this.level,
+        timeMs: this.timerMs,
+        deaths: this.deaths,
+        shardsCollected,
+        totalShards: this.shards.length,
+        ghostFrames: this.currentGhost,
+      });
+      this.bestTimeMs = res.record.bestTimeMs;
+      this.lowestDeaths = res.record.lowestDeaths;
+      this.isNewBestTime = res.isNewBestTime;
+      this.isNewLowestDeaths = res.isNewLowestDeaths;
+      this.medal = res.medal ?? res.record.medal ?? 'bronze';
+      if (res.isNewBestTime || this.bestGhost.length < 3 || this.timerMs < this.bestGhost[this.bestGhost.length - 1].t) {
+        this.bestGhost = [...this.currentGhost];
+      }
+    }
+    this.mode = 'complete';
+    this.emitSnapshot();
   }
 
   private updateAmbientPortals(dt: number): void {
@@ -1786,7 +2111,8 @@ export class GameSimulation {
   }
 
   public getSnapshot(): GameSnapshot {
-    const speaker = findSpeaker(placeNpcs(this.level, this.player.x, this.player.y))?.npc;
+    const talk = this.makerTalk;
+    const speaker = findSpeaker(placeNpcs(this.level, this.player.x, this.player.y, talk?.line))?.npc;
     return {
       mode: this.mode,
       levelId: this.level.id,
@@ -1866,7 +2192,14 @@ export class GameSimulation {
             shardsTotal: this.world.def.shardsTotal,
           }
         : null,
-      speech: speaker ? { name: speaker.name, line: speaker.line, chapter: speaker.chapter } : null,
+      speech: speaker
+        ? {
+            name: speaker.name,
+            line: speaker.line,
+            chapter: speaker.chapter,
+            part: talk && speaker.kind === 'mapmaker' ? { at: talk.at, of: talk.of } : undefined,
+          }
+        : null,
     };
   }
 

@@ -110,7 +110,7 @@ export function TwoPlayerSetupModal({ mode: initialMode, onStart, onClose }: Two
             }`}
           >
             <div className="text-xs font-bold uppercase tracking-wider">Co-Op</div>
-            <div className="mt-0.5 text-[10px] opacity-70">Shared camera + partner warp</div>
+            <div className="mt-0.5 text-[10px] opacity-70">One is Sun, one is Moon. A shift swaps you both</div>
           </button>
           <button
             type="button"
@@ -122,7 +122,7 @@ export function TwoPlayerSetupModal({ mode: initialMode, onStart, onClose }: Two
             }`}
           >
             <div className="text-xs font-bold uppercase tracking-wider">Versus Race</div>
-            <div className="mt-0.5 text-[10px] opacity-70">Top / bottom split-screen</div>
+            <div className="mt-0.5 text-[10px] opacity-70">Split screen, each in your own reality</div>
           </button>
         </div>
 

@@ -1,4 +1,4 @@
-import { lanternColumn } from '../engine/props';
+import { LANTERN_H as LAMP_H, LANTERN_W as LAMP_W, lanternsOf, type Lantern } from '../engine/props';
 import { TILE_SIZE } from '../engine/constants';
 import type { LevelData, Reality } from '../engine/types';
 
@@ -8,11 +8,10 @@ function isSolidStatic(level: LevelData, c: number, r: number): boolean {
   return t === 'UNIVERSAL_SOLID' || t === 'SOLAR_SOLID' || t === 'ECLIPSE_SOLID';
 }
 
-/** Size of the hanging lantern in the world, and how finely its picture is painted */
-const LAMP_SIZE = 0.8;
-const LAMP_W = 60 * LAMP_SIZE;
-const LAMP_H = 72 * LAMP_SIZE;
+/** How finely the picture of the hanging lantern is painted */
 const LAMP_SCALE = 4;
+/** From the units it is drawn in to its size in the world */
+const LAMP_SIZE = LAMP_W / 60;
 
 interface LampArt {
   lamp: HTMLCanvasElement;
@@ -140,30 +139,16 @@ export interface Passer {
   vx: number;
 }
 
-/** A lantern on a long chain, low enough to walk past. It is only a picture: nothing bumps into it. */
 function drawHangingLantern(
   ctx: CanvasRenderingContext2D,
   level: LevelData,
-  col: number,
-  ceilingRow: number,
-  seed: number,
+  { col, top, chain, floor, lit }: Lantern,
   reality: Reality,
   time: number,
   people: Passer[]
 ): void {
-  // Down to the ground, or to where it gets too narrow. Over a pit it stays high, so it never
-  // makes a deadly drop look like a safe place.
-  const roomy = (r: number) => [col - 1, col, col + 1].every((c) => level.tiles[r][c] === 'EMPTY');
-  let floorRow = ceilingRow + 1;
-  while (floorRow < level.rows && roomy(floorRow)) floorRow++;
-  if (floorRow === level.rows) floorRow = Math.min(floorRow, ceilingRow + 7);
-  const lit = level.tiles[floorRow][col] !== 'EMPTY';
   const x = col * TILE_SIZE + TILE_SIZE / 2;
-  const top = (ceilingRow + 1) * TILE_SIZE;
-  const free = floorRow * TILE_SIZE - top;
-  // Ends around two blocks over the ground, unless the ceiling is very high
-  const chain = Math.min(230 + (seed % 5) * 14, free - LAMP_H - 34 - (seed % 4) * 9);
-  if (chain < 12) return;
+  const free = floor - top;
   const art = getLampArt(reality);
   const angle = swingOf(level, col, time, x, top + chain + LAMP_H / 2, people);
 
@@ -221,22 +206,13 @@ export function drawAtmosphericProps(
 
   ctx.save();
 
+  for (const l of lanternsOf(level)) if (l.col >= minCol && l.col <= maxCol) drawHangingLantern(ctx, level, l, reality, time, people);
+
   for (let c = minCol; c <= maxCol; c++) {
     // Deterministic hash per column
     const h = ((c * 2654435761 + level.cols * 31) >>> 0) % 100;
-    const hung = lanternColumn(level, c);
 
-    // 1. Hanging glowing temple lanterns from solid ceilings (every ~7-9 cols)
-    if (hung !== null) {
-      for (let r = 0; r < level.rows - 4; r++) {
-        if (isSolidStatic(level, c, r) && level.tiles[r + 1][c] === 'EMPTY' && level.tiles[r + 2][c] === 'EMPTY') {
-          drawHangingLantern(ctx, level, c, r, hung, reality, time, people);
-          break;
-        }
-      }
-    }
-
-    // 2. Subtle falling water droplets in subterranean / oasis levels (removed noisy pillar overlapping sun)
+    // Subtle falling water droplets in subterranean / oasis levels (removed noisy pillar overlapping sun)
     if (h >= 82 && h < 92) {
       for (let r = 0; r < level.rows - 5; r++) {
         if (isSolidStatic(level, c, r) && level.tiles[r + 1][c] === 'EMPTY' && level.tiles[r + 2][c] === 'EMPTY') {

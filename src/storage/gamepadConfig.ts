@@ -21,9 +21,9 @@ const STORAGE_KEY = 'solstice_gamepad_config_v1';
 
 export const DEFAULT_GAMEPAD_MAPPING: GamepadMapping = {
   jump: [0], // A / Cross
-  shift: [1, 2, 5, 7], // B / X / RB / RT
+  shift: [1, 2, 7], // B / X / RT
   dash: [4, 6], // LB / LT
-  map: [8], // View / Share / Select
+  map: [5, 8], // RB, and View / Share / Select
   restart: [3], // Y / Triangle
   pause: [9], // Start / Options
 };
@@ -167,11 +167,16 @@ export function loadGamepadConfig(): GamepadConfig {
         : [...fallback];
     // Before there was a map, Select also meant retry
     if (m.map === undefined && Array.isArray(m.restart) && m.restart.length > 1) m.restart = m.restart.filter((b) => b !== 8);
+    // RB shifted as well until it got the map. Whoever never changed these two gets it too
+    if (String(m.shift) === '1,2,5,7' && (m.map === undefined || String(m.map) === '8')) {
+      m.shift = [...DEFAULT_GAMEPAD_MAPPING.shift];
+      if (m.map) m.map = [...DEFAULT_GAMEPAD_MAPPING.map];
+    }
     // Somebody may have given Select to another action already
-    const taken = (['jump', 'shift', 'dash', 'restart', 'pause'] as const).some((k) => Array.isArray(m[k]) && m[k].includes(8));
+    const taken = (['jump', 'shift', 'dash', 'restart', 'pause'] as const).flatMap((k) => (Array.isArray(m[k]) ? m[k] : DEFAULT_GAMEPAD_MAPPING[k]));
     return {
       mapping: {
-        map: norm(m.map, taken ? [] : DEFAULT_GAMEPAD_MAPPING.map),
+        map: norm(m.map, DEFAULT_GAMEPAD_MAPPING.map.filter((b) => !taken.includes(b))),
         jump: norm(m.jump, DEFAULT_GAMEPAD_MAPPING.jump),
         shift: norm(m.shift, DEFAULT_GAMEPAD_MAPPING.shift),
         dash: norm(m.dash, DEFAULT_GAMEPAD_MAPPING.dash),

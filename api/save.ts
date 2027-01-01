@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { applyCors, getSessionFromRequest, handleApiError } from './_lib/auth.js';
-import { getCollections } from './_lib/db.js';
+import { getCollections, worldField } from './_lib/db.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (applyCors(req, res)) return;
@@ -29,7 +29,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         volume?: number;
         customLevels?: unknown[];
         ghosts?: Record<string, unknown[]>;
+        world?: unknown;
       };
+
+      // Apps made before Explore joined the save don't send it: keep what is stored
+      const world = worldField(body.world);
 
       const updated = {
         userId: session.userId,
@@ -45,6 +49,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         volume: typeof body.volume === 'number' ? Math.max(0, Math.min(1, body.volume)) : 0.85,
         customLevels: Array.isArray(body.customLevels) ? body.customLevels.slice(0, 30) : [],
         ghosts: body.ghosts && typeof body.ghosts === 'object' ? body.ghosts : {},
+        ...world,
         updatedAt: new Date(),
       };
 

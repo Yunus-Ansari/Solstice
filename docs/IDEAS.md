@@ -15,7 +15,7 @@ shards and the title screen are still in the old style.
 
 **In the game now, but still waiting for a yes.** Each can be swapped or changed:
 
-- The five enemies, asleep on the side where they are harmless: `characters/enemies.png`
+- The five enemies: good, but not liked very much. See "Another look for the enemies" below
 - The stone, style C "carved" in the ruins and style A "rock" in the canyon and caves: `characters/stone.png`
 - The crumbling platform, style B "cracked stone": `characters/crumbling-platform.png`
 - The thorns and the flowers that launch you, in place of the spikes and springs: `world/thorns-and-flowers.png`
@@ -35,9 +35,45 @@ shards and the title screen are still in the old style.
 
 Questions to settle:
 
-1. Are the enemies, the stone, the crumbling platform, and the thorns and flowers right?
+1. Are the stone, the crumbling platform, and the thorns and flowers right?
 2. Are the Dawn Ruins rooms, and the Sun and Moon blocks, right?
 3. What comes next: the people you meet, or the background of the Trials?
+
+### New enemies for every area (asked for 2 Jan 2027)
+
+Everything about the enemies is to be redone: look, movement and powers. Cute, but with the finish of Hollow
+Knight. They crawl, walk, fly and swim, and every area has its own. Each is still tied to the Sun or the Moon.
+
+- **Pictures made, waiting for a choice:** sixteen, four for each area, in `characters/new-enemies-*.png`.
+  The drawing code is in `characters/drawing-code/new-enemies`.
+- Sun enemies have a pale face with dark eyes, Moon enemies a dark face with shining eyes.
+- **Next:** build the chosen ones for one area, play it, then the other areas.
+- Still open: what the Trials use.
+
+### Artwork of the older days: broken statues (asked for 2 Jan 2027, for later)
+
+Great statues and arches from before the world broke, as scenery: behind the rooms and standing in them. Some are
+half buried, some have lost a head or an arm, some lie on the ground. They belong to the same people who made the
+walking giant in Dawnbreak Causeway, so they share its crown, its hood and its lantern.
+
+- **Only to look at:** you can't stand on them, and they look different from the ruins that rebuild themselves, so
+  nobody waits for them to move.
+- **Each area its own:** sandstone in the ruins, polished mirror stone in the canyon, overgrown with mushrooms in the
+  underworld, floating in pieces in the heights.
+- **No cost in speed:** each statue is drawn once and kept as a picture, like the giant.
+- To settle: how many, and whether they hint at the story. That fits the story talk.
+
+### Shifting that matters more (raised 2 Jan 2027)
+
+Obstacles that can be passed on one side only, so you have to shift. The numbered list, with what is chosen,
+is in `SHIFT-IDEAS.md`.
+
+- **Built 2 Jan 2027:** the deep river, the light door and the shadow gap, in a new room called The Undertow.
+  Picture: `world/river.png`.
+- **To come back to:** a broken bridge, stair or tower that builds itself up when you shift (animated, and
+  solid only once it is finished), and statues that wake in the Moon. Lava, a river that hurts, for a fiery area.
+- **Something majestic (no idea chosen yet):** one thing that happens when you shift that does not have to be
+  practical or realistic, only majestic. It takes the place of the stones that lose their weight.
 
 ### Bosses that look good and run fast (raised 31 Dec 2026)
 
@@ -93,6 +129,9 @@ Questions to settle:
 every room you have walked through, rest points, closed gates, ways not explored yet, and where you are.
 It is free from the start for now.
 
+**Redrawn 2 Jan 2027,** because the first one did not look good: simple, in the spirit of Hollow Knight's map, with
+details. Picture: `world/map.png`. Waiting for a yes.
+
 **The wish:** more like Hollow Knight. The mapmaker gives you the paper, you get or buy a quill, and
 then the map fills in as you explore. Suggestion: first paper free, quill bought with shards.
 
@@ -104,12 +143,30 @@ then the map fills in as you explore. Suggestion: first paper free, quill bought
 - **Free plans:** the game makes its sounds with code, so a hummed tune would add almost nothing to
   the download.
 
+**Built 2 Jan 2027: the mapmaker.** They sit by a lantern in one room of every area and hum. The tune is our own and
+changes with the Sun and the Moon; it can be heard from far away and softly through the door. Walk up to them
+and you get the map of that area, for free. **Before that there is no map of it.** Rooms you have walked are drawn
+in full, the others are only dotted outlines. At home they sit in the village, Evenfall. Tab, RB or the map button
+opens the map of the area over the game; "Whole world" opens the big one.
+Pictures: `world/village.png`, `world/area-map.png`.
+
+**Redone 2 Jan 2027, waiting for a yes:**
+
+- **Look:** an owl in a cloak of its own feathers, with a fan of rolled maps and a lantern on its back, writing with one
+  of its feathers. Pictures: `characters/mapmaker.png`, `world/mapmaker.png`.
+- **Talk first, then the map:** five or six short parts in every area, and the map is handed over in the last one. Up
+  goes on to the next part. Walking away interrupts them. They have something new to say when you come back.
+- **Humming:** a new song, low and walking, in an old mode, while the music is slow, high and in major. Very quiet from
+  the far end of the room and through the door, loudest right beside them. The music steps back a little there, and a
+  pencil taps the time.
+
+**Still to talk about:** the quill, the seller and what things cost. The store in the village is closed until then.
+
 Questions to settle:
 
-1. Who is it: the Lantern Keeper, or a new character?
-2. Is the map free, or does it cost shards?
-3. One mapmaker for the whole world, or one hiding in each biome with that biome's map?
-4. A full map you open, a small one in the corner, or both? Phones need a button for it.
+1. What is the mapmaker called, and what is their story?
+2. Who is the seller, and what do they sell?
+3. Does a map or the quill cost shards?
 
 ### A different dash and attack for Sun and Moon (raised 30 Dec 2026)
 
@@ -157,22 +214,69 @@ Questions to settle:
 2. Keep the four pets and redraw them, or start again?
 3. Is a pet found in the world, or picked in the menu as now?
 
+### Four graphics levels: Low, Balanced, High and Very high (raised 2 Jan 2027, for later)
+
+Settings has Low, Balanced and High now. The user wants a fourth one on top, and a clear job for each:
+
+- **Very high:** all the heavy effects, for strong computers.
+- **High:** the normal good look.
+- **Balanced:** for weaker devices, such as most phones. Less detail, because a small screen doesn't need it, but it
+  must still look good.
+- **Low:** the least quality, for the oldest devices.
+
+To do when it is built: give every effect one of the four levels, measure the speed of each level in the heaviest
+place (the river in The Undertow), and decide which level a phone and a computer start with.
+
+### The village, Evenfall (built 2 Jan 2027)
+
+A calm place above Dawnbreak Causeway, like Dirtmouth in Hollow Knight: houses, a bench, no enemies. So far the
+mapmaker, the Lantern Keeper and the Relic Scholar are there, and a store that is closed.
+
+To talk about:
+
+1. Is **Evenfall** the right name?
+2. Who moves in next? People you meet in the world could come to live here, so it fills up as you explore.
+3. What does the store sell, and when does it open?
+4. Can you go into the houses?
+
 ### More characters, with a story to follow (raised 30 Dec 2026)
 
 Explore only has the Lantern Keeper and the Echo Spirit. Hollow Knight feels alive because many
 characters live in it, each with their own small story.
+
+**Asked for again 2 Jan 2027:** more people in the world, and really talking with them, not only the Echo Spirit and the
+Lantern Keeper. Their words have to fit the story, so this goes together with the story talk. The mapmaker and the
+seller can come first, because what they are for is already clear.
 
 - **Looks:** pictures of possible people are in `CHARACTERS.md`. All four Knights are kept.
 - **Possible characters:** the humming mapmaker, a lost wanderer you keep meeting in new places, and
   a merchant who trades for shards. The Trials already have a Relic Scholar and stone Monoliths
   that could appear in the world too.
 - **Keep it short:** a line or two each time you meet, with new lines as you get further.
-- **Room for them:** the world has twelve rooms now, so there are places to find someone.
+- **Room for them:** the world has thirteen rooms now, so there are places to find someone.
 
 Questions to settle:
 
 1. What is the main story they all hint at? See "The story" above.
 2. How do you talk to them: walk close, as now, or press up like the bench?
+
+### Bats and butterflies, each where it belongs (raised 2 Jan 2027)
+
+The moths of light in the Moon are liked ("that is a good look"). The user wants more small life, different from area
+to area, the way some areas have water and some will have lava.
+
+- **The place decides the animal, not day or night.** Gardens and green places have butterflies in the Sun and in the
+  Moon. Caves and dark places have bats in the Sun and in the Moon. A place where butterflies could not live gets none.
+- **Shifting changes what they do, not what they are (suggestion):** in the Sun the bats hang asleep from the roof and
+  in the Moon they wake and fly; butterflies rest on flowers on one side and glow on the other.
+- **Where (suggestion):** bats in the Hollow Underworld (Dust Cellar, The Hollow Gate, The Undertow) and the shaft of
+  the Old Well; butterflies where grass grows in the Dawn Ruins; none in the red canyon.
+- **Harmless:** they fly off when you come close, as the birds do. Low graphics leaves them out.
+
+Questions to settle:
+
+1. Do the birds of the Dawn Ruins stay, next to the butterflies? They turn into moths in the Moon now.
+2. Are bats only decoration, or can a swarm of them be in the way?
 
 ### Playing on a TV with only its remote (raised 31 Dec 2026)
 
@@ -270,3 +374,14 @@ They stay as Trials for now. Decide later whether to keep, rework or fold them i
 - **31 Dec 2026:** the redrawn rooms and the hood lined inside (not joined to the cloak) are approved.
 - **31 Dec 2026:** new in the game: redrawn people, shards, a title screen with the pilgrim at the bench,
   and a different place behind each chapter of the Trials. Can still change once seen.
+- The map is redrawn: dark and plain, each room a soft shape in the colour of its area with its ledges, water and a
+  small drawing inside. Ledges of the Sun are gold and those of the Moon blue. Only the names of areas and of the
+  room you are in show from afar. Tab opens it from the pause menu too, and Esc now closes the pause menu. Built
+  2 Jan 2027 (`world/map.png`); the look is waiting for a yes.
+- Co-op as Sun and Moon, in the Trials: the two are always in opposite realities and a shift swaps both, unless it
+  would leave the partner inside a wall. Player 2 carries a circle of their own reality. A fallen player comes back
+  beside the partner; only when both are down do they go back to the checkpoint. Built 2 Jan 2027
+  (`world/co-op.png`); the look is waiting for a yes. Explore is still for one player.
+- Versus: each player has their own reality, checkpoint and comeback, and enemies hurt both. Built 2 Jan 2027.
+- Explore progress is part of the cloud save for players who are signed in, sent at most every three minutes and when
+  leaving. Built 2 Jan 2027.

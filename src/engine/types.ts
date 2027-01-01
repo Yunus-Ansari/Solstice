@@ -7,6 +7,8 @@ export type TileType =
   | 'ECLIPSE_SOLID'
   | 'SOLAR_SPIKE'
   | 'ECLIPSE_SPIKE'
+  /** Hurts in the Sun and in the Moon */
+  | 'THORNS'
   | 'PHASE_LOCK_ZONE'
   | 'WATER_ICE'
   | 'THERMAL_UPDRAFT'
@@ -34,6 +36,15 @@ export type TileType =
   | 'JAR'
   /** Explore only: a gate on the edge of a room, to a place that isn't built yet. Never opens */
   | 'SEALED_GATE'
+  /** Explore only: a river too strong to swim against in the Sun, and ice in the Moon */
+  | 'RIVER_LEFT'
+  | 'RIVER_RIGHT'
+  /** Explore only: a door that stands open while the sun shines on it */
+  | 'SUN_DOOR'
+  /** Explore only: solid wall in the Sun, and a shadow to slip through in the Moon */
+  | 'SHADOW_GAP'
+  /** Explore only: part of a ruin that is rubble in the Sun and builds itself up in the Moon */
+  | 'RUIN_STONE'
   | 'DOOR';
 
 export type GameMode =
@@ -57,6 +68,8 @@ export interface GhostFrame {
   y: number;
   facing: 1 | -1;
   reality: Reality;
+  /** On the first frame only: the layout it was recorded in (see ghosts.ts) */
+  level?: string;
 }
 
 export type DoorSide = 'left' | 'right' | 'top' | 'bottom';
@@ -313,7 +326,7 @@ export interface GameSnapshot {
   fromEditor: boolean;
   world: WorldHud | null;
   /** The character talking to the traveler right now */
-  speech: { name: string; line: string; chapter?: string } | null;
+  speech: { name: string; line: string; chapter?: string; part?: { at: number; of: number } } | null;
 }
 
 export interface PhysicsEvents {

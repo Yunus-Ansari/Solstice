@@ -1,5 +1,7 @@
 import { TILE_SIZE } from '../engine/constants';
+import { flowOf } from '../engine/physics';
 import type { LevelData, Reality, TileType } from '../engine/types';
+import { drawRivers, drawRiversFront } from './riverRenderer';
 
 /**
  * Water in the Sun, ice in the Moon.
@@ -8,6 +10,8 @@ import type { LevelData, Reality, TileType } from '../engine/types';
  * behind the characters (drawPools), and a thin sheet with the surface in front of them
  * (drawWaterFront), so whoever swims is inside it. The ice itself never moves, so each pool of it
  * is painted once and then copied every frame, with moving light on top.
+ *
+ * Rivers are drawn in riverRenderer.ts.
  */
 
 interface Pool {
@@ -25,6 +29,16 @@ interface Pool {
   ice?: HTMLCanvasElement;
   /** The waves of this frame, shared by both layers of water */
   tops?: number[][];
+  /** Where stone stands beside it, from the top of the pool: [from, to] for the left and the right side */
+  stone: [Array<[number, number]>, Array<[number, number]>];
+  /** All the water it is joined to. Its surface and its floor decide the colours */
+  lake: Lake;
+}
+/** Pools that touch, as under a wall that hangs into the water: one body of water with one depth */
+interface Lake {
+  y: number;
+  h: number;
+  pools: Pool[];
 }
 
 /** Something that disturbs the surface */
@@ -50,6 +64,7 @@ function findPools(level: LevelData, isWater: (c: number, r: number) => boolean)
   const known = poolCache.get(level.tiles);
   if (known) return known;
   const pools: Pool[] = [];
+  const still = (c: number, r: number) => isWater(c, r) && flowOf(level.tiles[r][c]) === 0;
   // Neighbouring columns of the same height belong to one pool
   let open: Array<{ c0: number; c1: number; r0: number; r1: number }> = [];
   const finish = (p: { c0: number; c1: number; r0: number; r1: number }) => {
@@ -61,7 +76,22 @@ function findPools(level: LevelData, isWater: (c: number, r: number) => boolean)
       if (last && last[1] === from) last[1] += TILE_SIZE;
       else spans.push([from, from + TILE_SIZE]);
     }
+    const beside = (c: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      for (let r = p.r0; r <= p.r1; r++) {
+        if (isWater(c, r)) continue;
+        const from = (r - p.r0) * TILE_SIZE;
+        const last = out[out.length - 1];
+        if (last && last[1] === from) last[1] += TILE_SIZE;
+        else out.push([from, from + TILE_SIZE]);
+      }
+      return out;
+    };
+    const y = p.r0 * TILE_SIZE;
+    const h = (p.r1 - p.r0 + 1) * TILE_SIZE;
     pools.push({
+      stone: [beside(p.c0 - 1), beside(p.c1 + 1)],
+      lake: { y, h, pools: [] },
       x: p.c0 * TILE_SIZE,
       y: p.r0 * TILE_SIZE,
       w: (p.c1 - p.c0 + 1) * TILE_SIZE,
@@ -80,9 +110,9 @@ function findPools(level: LevelData, isWater: (c: number, r: number) => boolean)
   for (let c = 0; c <= level.cols; c++) {
     const next: typeof open = [];
     for (let r = 0; c < level.cols && r < level.rows; r++) {
-      if (!isWater(c, r)) continue;
+      if (!still(c, r)) continue;
       const r0 = r;
-      while (r + 1 < level.rows && isWater(c, r + 1)) r++;
+      while (r + 1 < level.rows && still(c, r + 1)) r++;
       const same = open.find((p) => p.r0 === r0 && p.r1 === r);
       if (same) {
         same.c1 = c;
@@ -94,6 +124,20 @@ function findPools(level: LevelData, isWater: (c: number, r: number) => boolean)
     }
     open.forEach(finish);
     open = next;
+  }
+  for (const p of pools) p.lake.pools.push(p);
+  for (const a of pools) {
+    for (const b of pools) {
+      if (a.lake === b.lake || a.x + a.w !== b.x || a.y >= b.y + b.h || b.y >= a.y + a.h) continue;
+      const [lake, gone] = [a.lake, b.lake];
+      const floor = Math.max(lake.y + lake.h, gone.y + gone.h);
+      lake.y = Math.min(lake.y, gone.y);
+      lake.h = floor - lake.y;
+      for (const p of gone.pools) {
+        p.lake = lake;
+        lake.pools.push(p);
+      }
+    }
   }
   poolCache.set(level.tiles, pools);
   return pools;
@@ -195,10 +239,21 @@ function traceTop(ctx: CanvasRenderingContext2D, top: number[], dy: number, back
   for (let i = 2; i < top.length; i += 2) ctx.lineTo(top[i], top[i + 1] + dy);
 }
 
+/** The part of a pool that is in view, from its left side */
+const range = (pool: Pool, view: WaterView): [number, number] => [Math.max(0, view.x - pool.x - 40), Math.min(pool.w, view.x + view.w - pool.x + 40)];
+
+/** All the water of a lake as one shape, so no line can show where its pools meet */
+function traceLake(ctx: CanvasRenderingContext2D, lake: Lake, view: WaterView): void {
+  ctx.beginPath();
+  for (const pool of lake.pools) {
+    const [from, to] = range(pool, view);
+    if (to > from && inView(pool, view)) traceBody(ctx, pool, from, to);
+  }
+}
+
 /** Everything below the waves, and right up to the stone where something covers the water */
 function traceBody(ctx: CanvasRenderingContext2D, pool: Pool, from: number, to: number): void {
   const { x, y, w, h } = pool;
-  ctx.beginPath();
   ctx.rect(x + from, y + 9, to - from, h - 9);
   for (const top of pool.tops ?? []) {
     traceTop(ctx, top, 0);
@@ -213,17 +268,26 @@ function traceBody(ctx: CanvasRenderingContext2D, pool: Pool, from: number, to: 
   }
 }
 
-function drawWater(
-  ctx: CanvasRenderingContext2D,
-  pool: Pool,
-  time: number,
-  effects: number,
-  view: WaterView,
-  swimmers: Swimmer[]
-): void {
-  const { x, y, w, h } = pool;
-  const from = Math.max(0, view.x - x - 40);
-  const to = Math.min(w, view.x + view.w - x + 40);
+function drawWater(ctx: CanvasRenderingContext2D, lake: Lake, time: number, effects: number, view: WaterView, swimmers: Swimmer[]): void {
+  const near = lake.pools.filter((p) => inView(p, view));
+  for (const pool of near) makeWaves(pool, time, view, swimmers);
+  ctx.save();
+  traceLake(ctx, lake, view);
+  ctx.clip();
+  const left = Math.max(view.x - 40, Math.min(...near.map((p) => p.x)));
+  const right = Math.min(view.x + view.w + 40, Math.max(...near.map((p) => p.x + p.w)));
+  ctx.translate(0, lake.y);
+  ctx.fillStyle = waterBody(ctx, lake.h)[0];
+  ctx.fillRect(left, -4, right - left, lake.h + 4);
+  ctx.translate(0, -lake.y);
+  for (const pool of near) drawInside(ctx, pool, time, effects, view);
+  ctx.restore();
+}
+
+/** The wavy top edge of each open stretch that is in view */
+function makeWaves(pool: Pool, time: number, view: WaterView, swimmers: Swimmer[]): void {
+  const { x, y, w } = pool;
+  const [from, to] = range(pool, view);
   const near = swimmers.filter(
     (s) => s.x + s.w > x - 60 && s.x < x + w + 60 && s.y + s.h > y - 10 && s.y < y + 26
   );
@@ -237,7 +301,6 @@ function drawWater(
     return v;
   };
 
-  // The wavy top edge of each open stretch that is in view
   const tops: number[][] = [];
   for (const [a, b] of pool.open) {
     const start = Math.max(a, from);
@@ -249,18 +312,15 @@ function drawWater(
     tops.push(top);
   }
   pool.tops = tops;
+}
 
-  ctx.save();
-  traceBody(ctx, pool, from, to);
-  ctx.save();
-  ctx.clip();
-  ctx.translate(x, y);
-  ctx.fillStyle = waterBody(ctx, h)[0];
-  ctx.fillRect(from, -4, to - from, h + 4);
-  ctx.translate(-x, -y);
-
-  // Sunlight falling through, slowly breathing
-  if (effects > 0) {
+/** Light, plants and bubbles in one pool */
+function drawInside(ctx: CanvasRenderingContext2D, pool: Pool, time: number, effects: number, view: WaterView): void {
+  const { x, y, w, h } = pool;
+  const [from, to] = range(pool, view);
+  const tops = pool.tops ?? [];
+  // Sunlight falling through, slowly breathing. None under a roof
+  if (effects > 0 && pool.open.length > 0) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = Math.floor(from / 78) - 1; i * 78 < to; i++) {
@@ -276,7 +336,14 @@ function drawWater(
     ctx.restore();
   }
 
-  drawReeds(ctx, pool, from, to, (px) => Math.sin(time * 1.1 + px * 0.05) * 3.2, 'rgba(6,24,38,0.72)');
+  drawReeds(
+    ctx,
+    pool,
+    from,
+    to,
+    (px) => Math.sin(time * 1.1 + px * 0.05) * 3.2,
+    'rgba(6,24,38,0.72)'
+  );
 
   // Warm glints of sky, broken up by the waves
   if (tops.length > 0) {
@@ -313,30 +380,25 @@ function drawWater(
 
   // Stone keeps its shadow on the water beside it
   ctx.fillStyle = 'rgba(5,20,34,0.34)';
-  if (pool.wallLeft) ctx.fillRect(x, y, 4, h);
-  if (pool.wallRight) ctx.fillRect(x + w - 4, y, 4, h);
+  for (const [a, b] of pool.stone[0]) ctx.fillRect(x, y + a, 4, b - a);
+  for (const [a, b] of pool.stone[1]) ctx.fillRect(x + w - 4, y + a, 4, b - a);
   ctx.fillRect(x + from, y + h - 4, to - from, 4);
-  ctx.restore();
-  ctx.restore();
 }
 
-function drawFront(ctx: CanvasRenderingContext2D, pool: Pool, view: WaterView): void {
-  const { x, y, w, h } = pool;
-  const from = Math.max(0, view.x - x - 40);
-  const to = Math.min(w, view.x + view.w - x + 40);
+function drawFront(ctx: CanvasRenderingContext2D, lake: Lake, view: WaterView): void {
   ctx.save();
-  traceBody(ctx, pool, from, to);
-  ctx.translate(x, y);
-  ctx.fillStyle = waterBody(ctx, h)[1];
+  traceLake(ctx, lake, view);
+  ctx.translate(0, lake.y);
+  ctx.fillStyle = waterBody(ctx, lake.h)[1];
   ctx.fill();
-  ctx.translate(-x, -y);
+  ctx.translate(0, -lake.y);
 
   // Clear lip under the surface, then the bright line itself
   ctx.fillStyle = 'rgba(176,236,214,0.3)';
   ctx.strokeStyle = 'rgba(236,255,244,0.88)';
   ctx.lineWidth = 1.5;
   ctx.lineJoin = 'round';
-  for (const top of pool.tops ?? []) {
+  for (const top of lake.pools.flatMap((p) => (inView(p, view) ? p.tops ?? [] : []))) {
     ctx.beginPath();
     traceTop(ctx, top, 0);
     traceTop(ctx, top, 4.5, true);
@@ -363,17 +425,23 @@ function paintIce(pool: Pool): HTMLCanvasElement {
   g.scale(scale, scale);
   g.translate(SPILL, RISE);
 
-  const body = g.createLinearGradient(0, 0, 0, h);
+  // Measured from the surface of all the ice it belongs to
+  const roof = pool.lake.y - pool.y;
+  const full = pool.lake.h;
+  // A little over the edge where the ice goes on, so the two pieces overlap
+  const x0 = pool.stone[0].length > 0 && pool.stone[0][0][1] === h ? 0 : -1;
+  const x1 = pool.stone[1].length > 0 && pool.stone[1][0][1] === h ? w : w + 1;
+  const body = g.createLinearGradient(0, roof, 0, roof + full);
   body.addColorStop(0, '#8FD3E6');
-  body.addColorStop(Math.min(0.2, 9 / h), '#4C97BC');
+  body.addColorStop(Math.min(0.2, 9 / full), '#4C97BC');
   body.addColorStop(0.5, '#23588C');
   body.addColorStop(1, '#13284F');
   g.fillStyle = body;
-  g.fillRect(0, 0, w, h);
+  g.fillRect(x0, 0, x1 - x0, h);
 
   g.save();
   g.beginPath();
-  g.rect(0, 0, w, h);
+  g.rect(x0, 0, x1 - x0, h);
   g.clip();
   g.save();
   g.translate(-pool.x, -pool.y);
@@ -381,10 +449,12 @@ function paintIce(pool: Pool): HTMLCanvasElement {
   g.restore();
 
   // Large pale planes inside the ice
-  for (let i = 0; i * 46 < w; i++) {
-    const at = i * 46 + chance(i, pool.x) * 34;
+  g.save();
+  g.translate(-pool.x, roof);
+  for (let i = Math.floor(pool.x / 46) - 1; i * 46 < pool.x + w + 40; i++) {
+    const at = i * 46 + chance(i, 20) * 34;
     const wide = 10 + chance(i, 21) * 26;
-    const down = h * (0.45 + chance(i, 22) * 0.55);
+    const down = full * (0.45 + chance(i, 22) * 0.55);
     const lean = 14 + chance(i, 23) * 16;
     const plane = g.createLinearGradient(0, 0, 0, down);
     plane.addColorStop(0, `rgba(222,247,255,${0.2 + chance(i, 24) * 0.16})`);
@@ -398,6 +468,7 @@ function paintIce(pool: Pool): HTMLCanvasElement {
     g.closePath();
     g.fill();
   }
+  g.restore();
 
   // Cracks run down from the surface and branch
   g.lineCap = 'round';
@@ -405,6 +476,7 @@ function paintIce(pool: Pool): HTMLCanvasElement {
   for (let i = 0; i * 88 < w; i++) {
     let px = i * 88 + 18 + chance(i, pool.x + 31) * 56;
     let py = 2;
+    if (!pool.open.some(([a, b]) => px > a && px < b)) continue;
     const steps = 3 + Math.floor(chance(i, 32) * 4);
     const path = new Path2D();
     path.moveTo(px, py);
@@ -443,9 +515,9 @@ function paintIce(pool: Pool): HTMLCanvasElement {
     }
   }
   g.fillStyle = 'rgba(7,18,44,0.42)';
-  if (pool.wallLeft) g.fillRect(0, 0, 3, h);
-  if (pool.wallRight) g.fillRect(w - 3, 0, 3, h);
-  g.fillRect(0, h - 3, w, 3);
+  for (const [a, b] of pool.stone[0]) g.fillRect(0, a, 3, b - a);
+  for (const [a, b] of pool.stone[1]) g.fillRect(w - 3, a, 3, b - a);
+  g.fillRect(x0, h - 3, x1 - x0, 3);
   g.restore();
 
   // Hard, polished top edge with a little drifted snow at the sides
@@ -584,10 +656,10 @@ function drawIce(
 }
 
 /** The sheet of water in front of the characters, with the surface. Call after drawing them. */
-export function drawWaterFront(ctx: CanvasRenderingContext2D, level: LevelData, view: WaterView): void {
-  for (const pool of poolCache.get(level.tiles) ?? []) {
-    if (pool.tops && inView(pool, view)) drawFront(ctx, pool, view);
-  }
+export function drawWaterFront(ctx: CanvasRenderingContext2D, level: LevelData, view: WaterView, time: number, effects: number): void {
+  const lakes = new Set((poolCache.get(level.tiles) ?? []).filter((p) => p.tops && inView(p, view)).map((p) => p.lake));
+  for (const lake of lakes) drawFront(ctx, lake, view);
+  drawRiversFront(ctx, level, view, time, effects);
 }
 
 const inView = (pool: Pool, view: WaterView): boolean =>
@@ -604,9 +676,8 @@ export function drawPools(
   view: WaterView,
   swimmers: Swimmer[] = []
 ): void {
-  for (const pool of findPools(level, isWater)) {
-    if (!inView(pool, view)) continue;
-    if (reality === 'solar') drawWater(ctx, pool, time, effects, view, swimmers);
-    else drawIce(ctx, pool, time, effects, view, swimmers);
-  }
+  const near = findPools(level, isWater).filter((p) => inView(p, view));
+  if (reality === 'solar') for (const lake of new Set(near.map((p) => p.lake))) drawWater(ctx, lake, time, effects, view, swimmers);
+  else for (const pool of near) drawIce(ctx, pool, time, effects, view, swimmers);
+  drawRivers(ctx, level, reality, time, effects, view, swimmers);
 }

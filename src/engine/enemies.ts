@@ -94,6 +94,20 @@ export function isEnemyActive(enemy: EnemyState, reality: Reality): boolean {
   return enemy.kind === reality;
 }
 
+/** Somebody the enemies can see, and the reality that person is in */
+export interface Prey {
+  player: PlayerState;
+  reality: Reality;
+}
+
+export interface EnemyStep {
+  hitPlayer: boolean;
+  /** Who was hit */
+  hit: PlayerState[];
+  phaseDodges: Array<{ x: number; y: number }>;
+  firedTurret: boolean;
+}
+
 export function stepEnemies(
   enemies: EnemyState[],
   projectiles: EnemyProjectile[],
@@ -101,22 +115,41 @@ export function stepEnemies(
   player: PlayerState,
   reality: Reality,
   dt: number
-): {
-  hitPlayer: boolean;
-  hitEnemy: EnemyState | null;
-  phaseDodges: Array<{ x: number; y: number }>;
-  firedTurret: boolean;
-} {
-  let hitPlayer = false;
-  let hitEnemy: EnemyState | null = null;
+): EnemyStep {
+  return stepEnemiesFor(enemies, projectiles, level, [{ player, reality }], dt);
+}
+
+const nearest = (e: EnemyState, prey: readonly Prey[]): PlayerState | null => {
+  let best: PlayerState | null = null;
+  let least = Infinity;
+  for (const { player: p } of prey) {
+    const d = Math.hypot(p.x + p.w / 2 - (e.x + e.w / 2), p.y + p.h / 2 - (e.y + e.h / 2));
+    if (d < least) {
+      least = d;
+      best = p;
+    }
+  }
+  return best;
+};
+
+/** One step for every enemy. Two players may be in different realities: an enemy is awake for either */
+export function stepEnemiesFor(
+  enemies: EnemyState[],
+  projectiles: EnemyProjectile[],
+  level: LevelData,
+  prey: readonly Prey[],
+  dt: number
+): EnemyStep {
+  const hit = new Set<PlayerState>();
   const phaseDodges: Array<{ x: number; y: number }> = [];
   let firedTurret = false;
 
-  const pcx = player.x + player.w / 2;
-  const pcy = player.y + player.h / 2;
-
   for (const e of enemies) {
-    const active = isEnemyActive(e, reality);
+    const sees = prey.filter((p) => isEnemyActive(e, p.reality));
+    const active = sees.length > 0;
+    const target = nearest(e, active ? sees : prey);
+    const pcx = target ? target.x + target.w / 2 : e.x + e.w / 2;
+    const pcy = target ? target.y + target.h / 2 : e.y + e.h / 2;
 
     if (e.archetype === 'sentinel' || e.archetype === 'wraith') {
       const speedFactor = active ? 1 : 0.45;
@@ -194,24 +227,26 @@ export function stepEnemies(
       }
     }
 
-    // Forgiving overlap check against player (slightly inset hitbox)
-    const overlaps =
-      player.x + 2 < e.x + e.w - 1 &&
-      player.x + player.w - 2 > e.x + 1 &&
-      player.y + 2 < e.y + e.h - 1 &&
-      player.y + player.h - 2 > e.y + 1;
-
-    if (overlaps) {
-      if (active) {
-        hitPlayer = true;
-        hitEnemy = e;
-      } else if (!e.dodgedThisPass) {
+    // Forgiving overlap check against everyone (slightly inset hitbox)
+    let passing = false;
+    for (const { player, reality } of prey) {
+      const overlaps =
+        player.x + 2 < e.x + e.w - 1 &&
+        player.x + player.w - 2 > e.x + 1 &&
+        player.y + 2 < e.y + e.h - 1 &&
+        player.y + player.h - 2 > e.y + 1;
+      if (!overlaps) continue;
+      if (isEnemyActive(e, reality)) {
+        hit.add(player);
+        continue;
+      }
+      passing = true;
+      if (!e.dodgedThisPass) {
         e.dodgedThisPass = true;
         phaseDodges.push({ x: e.x + e.w / 2, y: e.y + e.h / 2 });
       }
-    } else if (e.dodgedThisPass) {
-      e.dodgedThisPass = false;
     }
+    if (!passing) e.dodgedThisPass = false;
   }
 
   // Step Prism Turret orbs (active in Eclipse, safely ghosted in Solar!)
@@ -229,19 +264,24 @@ export function stepEnemies(
       continue;
     }
 
-    const active = p.kind === reality;
-    const hit =
-      pcx > p.x - p.radius - 7 &&
-      pcx < p.x + p.radius + 7 &&
-      pcy > p.y - p.radius - 10 &&
-      pcy < p.y + p.radius + 10;
-    if (hit && active) {
-      hitPlayer = true;
+    const struck = prey.find(({ player, reality }) => {
+      const pcx = player.x + player.w / 2;
+      const pcy = player.y + player.h / 2;
+      return (
+        p.kind === reality &&
+        pcx > p.x - p.radius - 7 &&
+        pcx < p.x + p.radius + 7 &&
+        pcy > p.y - p.radius - 10 &&
+        pcy < p.y + p.radius + 10
+      );
+    });
+    if (struck) {
+      hit.add(struck.player);
       const last = projectiles.length - 1;
       if (i !== last) projectiles[i] = projectiles[last];
       projectiles.pop();
     }
   }
 
-  return { hitPlayer, hitEnemy, phaseDodges, firedTurret };
+  return { hitPlayer: hit.size > 0, hit: [...hit], phaseDodges, firedTurret };
 }

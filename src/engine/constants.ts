@@ -67,6 +67,11 @@ export const WATER_EDGE_STEP_PX = 10; // Forgiving lip step-up when exiting wate
 export const WATER_MAX_SPEED = 185;
 export const WATER_ACCEL = 1150;
 export const WATER_DRAG = 620;
+// A river in the Sun. Swimming against it is slower than the water, so nobody gets across that way
+export const RIVER_SPEED = 300;
+export const RIVER_AGAINST = 150;
+export const RIVER_ALONG = 80;
+export const RIVER_PULL = 1500;
 export const UPDRAFT_ACCEL = 2300;
 export const UPDRAFT_MAX_RISE = -280;
 

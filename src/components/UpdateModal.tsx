@@ -6,7 +6,7 @@ import { isPackagedApp } from '../storage/apiUrl';
  * Bump this version whenever you cut a new GitHub Release binary
  * (e.g. '1.0.3') so installed apps only prompt when a newer tag exists.
  */
-export const CURRENT_APP_VERSION = '1.0.7';
+export const CURRENT_APP_VERSION = '1.0.8';
 
 const GITHUB_LATEST_RELEASE_API =
   'https://api.github.com/repos/Yunus-Ansari/Solstice/releases/latest';

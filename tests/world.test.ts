@@ -127,24 +127,40 @@ describe('Explore: climbing out of a floor opening', () => {
 });
 
 describe('Explore: full tour', () => {
-  it('walks through every door in both directions in the running game', () => {
-    // The route planner walks as if every cracked wall were already broken, so they have to be
-    const broken = Object.values(WORLD.rooms).flatMap((room) =>
-      room.tiles.flatMap((row, r) => row.flatMap((t, c) => (t === 'BREAKABLE_WALL' ? [`${room.id}:${c},${r}`] : [])))
-    );
-    const { sim, hearts } = explore({ ...createWorldProgress(WORLD), broken });
-    const tour: Array<[string, string]> = [
+  // In four parts, so that none of them takes long
+  const tours: Array<[string, string, Array<[string, string]>]> = [
+    ['the start and up to the village', 'first-light', [
       ['1', 'dawnbreak-causeway'],
+      ['3', 'evenfall'],
+    ]],
+    ['from the village back to the start', 'evenfall', [
+      ['1', 'dawnbreak-causeway'],
+      ['1', 'first-light'],
+    ]],
+    ['the bridge and Lantern Rest', 'dawnbreak-causeway', [
       ['2', 'lantern-rest'],
+      ['1', 'dawnbreak-causeway'],
+    ]],
+    ['everything around Lantern Rest', 'lantern-rest', [
       ['2', 'split-caravan'],
       ['1', 'lantern-rest'],
       ['3', 'twin-minarets'],
       ['1', 'lantern-rest'],
       ['4', 'old-well'],
       ['1', 'lantern-rest'],
-      ['1', 'dawnbreak-causeway'],
-      ['1', 'first-light'],
-    ];
+    ]],
+  ];
+  it.each(tours)('walks through every door in both directions in the running game: %s', (_part, begin, tour) => {
+    // The route planner walks as if every cracked wall were already broken, so they have to be
+    const broken = Object.values(WORLD.rooms).flatMap((room) =>
+      room.tiles.flatMap((row, r) => row.flatMap((t, c) => (t === 'BREAKABLE_WALL' ? [`${room.id}:${c},${r}`] : [])))
+    );
+    const { sim, hearts } = explore({
+      ...createWorldProgress(WORLD),
+      broken,
+      room: begin,
+      door: begin === WORLD.startRoom ? null : '1',
+    });
     for (const [door, next] of tour) {
       sim.enemies = [];
       for (let i = 0; i < 240 && !sim.player.grounded; i++) run(sim, DT);
@@ -159,7 +175,20 @@ describe('Explore: full tour', () => {
       expect(route, `${sim.level.id} door ${door}`).toBeDefined();
       const from = sim.level.id;
       let held = false;
+      // The statue waits for the traveler, where the way planned for it begins
+      const [statue] = sim.statues;
+      const ride = route!.find((m) => m.ride)?.ride;
+      if (statue) Object.assign(statue, { x: (ride === -1 ? statue.def.to : statue.def.from) * TILE_SIZE, dir: ride ?? 1, wait: 999 });
       for (const m of route!) {
+        if (m.ride) {
+          const end = (m.ride === 1 ? statue.def.to : statue.def.from) * TILE_SIZE;
+          statue.wait = 0;
+          for (let i = 0; i < 3000 && statue.x !== end; i++) sim.step(IDLE, DT);
+          expect(statue.x).toBe(end);
+          statue.wait = 999;
+          held = false;
+          continue;
+        }
         for (let t = 0; t < TICKS_PER_MOVE && sim.level.id === from; t++) {
           // Hit-stop freezes the game for a moment; hold the next input until it ends
           while (sim.hitstopTimer > 0) sim.step(IDLE, DT);
@@ -182,7 +211,7 @@ describe('Explore: full tour', () => {
       run(sim, 0.4);
       expect(sim.level.id, `from ${from} by door ${door}`).toBe(next);
     }
-    expect(sim.world!.progress.visited).toHaveLength(6);
+    expect(sim.world!.progress.visited.sort()).toEqual([...new Set([WORLD.startRoom, begin, ...tour.map(([, next]) => next)])].sort());
     expect(hearts()).toBe(MAX_HEARTS);
   }, 30000);
 });

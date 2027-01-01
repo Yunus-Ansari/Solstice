@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Award, Compass, Diamond, Download, Gamepad2, Grid3x3, Layers, Maximize2, Minimize2, Music, Palette, Play, Settings, Shuffle, Trophy, User, Users, Volume2, VolumeX } from 'lucide-react';
 import {
   formatActionLabel,
@@ -25,6 +25,7 @@ interface TitleScreenProps {
   gamepadConfig?: GamepadConfig;
   onOpenDownload?: () => void;
   onOpenSettings?: () => void;
+  onOpenController?: () => void;
   onExplore: () => void;
   onPlay: () => void;
   onPlay2P?: (mode: 'coop' | 'versus') => void;
@@ -59,6 +60,7 @@ export function TitleScreen({
   gamepadConfig,
   onOpenDownload,
   onOpenSettings,
+  onOpenController,
   onExplore,
   onPlay,
   onPlay2P,
@@ -75,6 +77,13 @@ export function TitleScreen({
   styleId,
   petId,
 }: TitleScreenProps) {
+  // Two players need keys or controllers: on a computer the buttons are there however small the window,
+  // phones and TVs only get them on a wide screen
+  const [twoPlayerShown] = useState(() =>
+    isTv() || /android/i.test(navigator.userAgent) || window.matchMedia?.('(pointer: coarse)').matches
+      ? 'hidden lg:flex'
+      : 'flex'
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const looks = useRef({ styleId, petId });
   looks.current = { styleId, petId };
@@ -224,7 +233,7 @@ export function TitleScreen({
 
           {gamepadConnected && (
             <button
-              onClick={onOpenSettings}
+              onClick={onOpenController}
               title="Controller Ready — click to remap"
               className="hidden h-9 items-center gap-1.5 rounded-full border border-emerald-300/40 bg-[#0B0E1D]/55 px-3 text-[11px] font-mono-tech text-emerald-200 backdrop-blur-md transition hover:scale-105 hover:border-emerald-300/80 sm:flex"
             >
@@ -236,8 +245,8 @@ export function TitleScreen({
           {onOpenSettings && (
             <button
               onClick={onOpenSettings}
-              aria-label="Controller settings"
-              title="Controller Mapping & Settings"
+              aria-label="Settings"
+              title="Settings: picture quality, sound, controls"
               className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-[#0B0E1D]/72 text-[#FFF3D6]/85 transition hover:scale-105 hover:border-[#38F2E6]/70 hover:text-[#38F2E6] sm:h-9 sm:w-9 sm:bg-[#0B0E1D]/48 sm:backdrop-blur-md"
             >
               <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -358,7 +367,7 @@ export function TitleScreen({
               <button
                 onClick={() => onPlay2P('coop')}
                 title="Local 2-Player Co-Op (Shared Reality!)"
-                className="hidden items-center gap-2 rounded-full border border-[#38F2E6]/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6] hover:bg-[#102535]/80 active:scale-95 lg:flex"
+                className={`${twoPlayerShown} items-center gap-2 rounded-full border border-[#38F2E6]/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-[#E6FFFD] backdrop-blur-md transition hover:scale-105 hover:border-[#38F2E6] hover:bg-[#102535]/80 active:scale-95`}
               >
                 <Users className="h-4 w-4 text-[#38F2E6]" />
                 2P Co-Op
@@ -366,7 +375,7 @@ export function TitleScreen({
               <button
                 onClick={() => onPlay2P('versus')}
                 title="Local 2-Player Race to the Exit Portal"
-                className="hidden items-center gap-2 rounded-full border border-rose-300/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-rose-100 backdrop-blur-md transition hover:scale-105 hover:border-rose-300 hover:bg-rose-950/50 active:scale-95 lg:flex"
+                className={`${twoPlayerShown} items-center gap-2 rounded-full border border-rose-300/45 bg-[#0B0E1D]/62 px-5 py-3 text-sm font-semibold uppercase tracking-[0.12em] text-rose-100 backdrop-blur-md transition hover:scale-105 hover:border-rose-300 hover:bg-rose-950/50 active:scale-95`}
               >
                 <Users className="h-4 w-4 text-rose-300" />
                 2P Versus

@@ -25,6 +25,7 @@ const ROOMS: Record<string, BiomeLook> = {
   'split-caravan': { ...RUINS, along: 9200, up: 170 },
   'twin-minarets': { ...RUINS, along: 7000, up: 30 },
   'old-well': { ...RUINS, scenery: 'well' },
+  evenfall: { ...RUINS, along: 12300, up: 40 },
 };
 
 const BIOMES: Record<string, BiomeLook> = {

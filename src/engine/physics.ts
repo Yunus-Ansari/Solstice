@@ -36,6 +36,10 @@ import {
   WALL_JUMP_VX,
   WALL_JUMP_VY,
   WALL_SLIDE_MAX_SPEED,
+  RIVER_AGAINST,
+  RIVER_ALONG,
+  RIVER_PULL,
+  RIVER_SPEED,
   WATER_ACCEL,
   WATER_BREACH_VEL,
   WATER_DRAG,
@@ -47,6 +51,8 @@ import {
   WATER_MAX_SPEED,
   WATER_SWIM_VEL,
 } from './constants';
+import { RUINS_STAND } from './ruins';
+import type { Platform } from './statues';
 import type {
   CrumbleBlockState,
   DashOrbState,
@@ -83,16 +89,29 @@ export function isTileSolid(
   if (tile === 'SOLAR_SOLID') return reality === 'solar';
   if (tile === 'ECLIPSE_SOLID') return reality === 'eclipse';
   // Physically intuitive desert duality: Oasis Water in Solar <-> Glacial Solid Ice in Eclipse!
-  if (tile === 'WATER_ICE') return reality === 'eclipse';
+  if (isWater(tile)) return reality === 'eclipse';
+  if (tile === 'SUN_DOOR') return reality === 'eclipse';
+  if (tile === 'SHADOW_GAP') return reality === 'solar';
+  if (tile === 'RUIN_STONE') return reality === 'eclipse' && Boolean(crumbleMap?.has(RUINS_STAND));
   return false;
 }
 
+/** Ponds and rivers alike: water in the Sun, ice in the Moon */
+export function isWater(tile: TileType): boolean {
+  return tile === 'WATER_ICE' || tile === 'RIVER_LEFT' || tile === 'RIVER_RIGHT';
+}
+
+/** Which way the water runs: -1 left, 1 right, 0 where it stands still */
+export function flowOf(tile: TileType): -1 | 0 | 1 {
+  return tile === 'RIVER_LEFT' ? -1 : tile === 'RIVER_RIGHT' ? 1 : 0;
+}
+
 export function isTileWater(tile: TileType, reality: Reality): boolean {
-  return tile === 'WATER_ICE' && reality === 'solar';
+  return isWater(tile) && reality === 'solar';
 }
 
 export function isTileIce(tile: TileType, reality: Reality): boolean {
-  return tile === 'WATER_ICE' && reality === 'eclipse';
+  return isWater(tile) && reality === 'eclipse';
 }
 
 export function isTileUpdraft(tile: TileType, reality: Reality): boolean {
@@ -100,6 +119,7 @@ export function isTileUpdraft(tile: TileType, reality: Reality): boolean {
 }
 
 export function isTileSpike(tile: TileType, reality: Reality): boolean {
+  if (tile === 'THORNS') return true;
   if (tile === 'SOLAR_SPIKE') return reality === 'solar';
   if (tile === 'ECLIPSE_SPIKE') return reality === 'eclipse';
   return false;
@@ -377,6 +397,8 @@ export function stepPlayerPhysics(
   world?: {
     crumbleMap?: Map<string, CrumbleBlockState>;
     dashOrbs?: DashOrbState[];
+    /** Things that can be stood on from above, such as a walking statue */
+    platforms?: Platform[];
   }
 ): PhysicsEvents {
   const events = createEmptyEvents();
@@ -457,6 +479,7 @@ export function stepPlayerPhysics(
   const feetInWater = isTileWater(lowerBodyTile, reality);
   // Keep player considered in water when wading/entering, but cleanly release on an upward breach leap
   player.inWater = centerInWater || (feetInWater && player.vy > -180);
+  const stream = player.inWater ? flowOf(centerTile) || flowOf(lowerBodyTile) : 0;
   const aboveCenterRow = medRow - 1;
   const tileAboveWater = getTileAt(level, medCol, aboveCenterRow);
   const atWaterSurface =
@@ -467,7 +490,8 @@ export function stepPlayerPhysics(
 
   if (player.inWater && !wasInWater) {
     events.enteredWater = true;
-    player.dashAvailable = true;
+    // A river gives no new dash, or one could dash across it bit by bit
+    if (stream === 0) player.dashAvailable = true;
     if (player.vy > -120) {
       player.vy *= 0.45; // Soft splash deceleration only when entering, never killing a breach leap
     }
@@ -529,6 +553,9 @@ export function stepPlayerPhysics(
       if (Math.abs(input.moveX) > 0.05) {
         player.vx = approach(player.vx, targetVx, AIR_ACCEL * (0.25 + 0.75 * blendFactor) * dt);
       }
+    } else if (stream !== 0) {
+      const along = input.moveX * stream > 0;
+      player.vx = approach(player.vx, stream * RIVER_SPEED + input.moveX * (along ? RIVER_ALONG : RIVER_AGAINST), RIVER_PULL * dt);
     } else if (player.inWater) {
       const rate = Math.abs(input.moveX) > 0.05 ? WATER_ACCEL : WATER_DRAG;
       player.vx = approach(player.vx, targetVx, rate * dt);
@@ -565,8 +592,10 @@ export function stepPlayerPhysics(
       const pressingIntoEdge =
         (input.moveX > 0.1 && player.wallDir === 1) ||
         (input.moveX < -0.1 && player.wallDir === -1);
+      // There is nothing to push off from in a river, except its banks
       const canBreachLeap =
-        atWaterSurface || player.grounded || (pressingIntoEdge && !headInWater);
+        (atWaterSurface || player.grounded || (pressingIntoEdge && !headInWater)) &&
+        (stream === 0 || player.wallDir !== 0);
 
       if (canBreachLeap && (input.jumpPressed || player.jumpBufferTimer > 0 || pressingIntoEdge || (input.jumpHeld && player.vy > -180 && atWaterSurface))) {
         player.vy = WATER_BREACH_VEL;
@@ -578,7 +607,7 @@ export function stepPlayerPhysics(
         player.squashY = 1.24;
         events.jumped = true;
       } else {
-        player.vy = approach(player.vy, WATER_SWIM_VEL, 1950 * dt);
+        player.vy = approach(player.vy, stream !== 0 && atWaterSurface ? 0 : WATER_SWIM_VEL, 1950 * dt);
         player.grounded = false;
         player.jumpBufferTimer = 0;
         if (input.jumpPressed) {
@@ -698,23 +727,32 @@ export function stepPlayerPhysics(
   const prevVy = player.vy;
   const moveDy = player.vy * dt;
   const yStepDir = Math.sign(moveDy);
+  const feet = player.y + player.h;
   player.y += moveDy;
   player.grounded = false;
+  const land = (floorY: number): void => {
+    player.y = floorY - player.h;
+    player.vy = 0;
+    player.grounded = true;
+    // The bed of a river gives no new dash either, except beside the bank
+    if (stream === 0 || player.wallDir !== 0) player.dashAvailable = true;
+    if (!wasGrounded) {
+      events.landed = true;
+      events.landImpact = Math.max(0, prevVy);
+      const squashAmt = Math.min(0.28, prevVy / 2200);
+      player.squashX = 1 + squashAmt * 1.15;
+      player.squashY = 1 - squashAmt;
+    }
+  };
+  const under =
+    yStepDir >= 0
+      ? world?.platforms?.find((q) => feet <= q.y + 1 && player.y + player.h >= q.y && player.x + player.w > q.x0 && player.x < q.x1)
+      : undefined;
+  if (under && !overlapsSolid(level, player.x, under.y - player.h, player.w, player.h, reality, crumbleMap)) land(under.y);
 
   if (overlapsSolid(level, player.x, player.y, player.w, player.h, reality, crumbleMap)) {
     if (yStepDir > 0) {
-      const row = Math.floor((player.y + player.h - 0.001) / TILE_SIZE);
-      player.y = row * TILE_SIZE - player.h;
-      player.vy = 0;
-      player.grounded = true;
-      player.dashAvailable = true;
-      if (!wasGrounded) {
-        events.landed = true;
-        events.landImpact = Math.max(0, prevVy);
-        const squashAmt = Math.min(0.28, prevVy / 2200);
-        player.squashX = 1 + squashAmt * 1.15;
-        player.squashY = 1 - squashAmt;
-      }
+      land(Math.floor((player.y + player.h - 0.001) / TILE_SIZE) * TILE_SIZE);
     } else if (yStepDir < 0) {
       let corrected = false;
       for (let d = 1; d <= CORNER_CORRECTION_PX; d++) {

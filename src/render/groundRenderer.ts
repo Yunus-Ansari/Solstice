@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '../engine/constants';
+import { isWater } from '../engine/physics';
 import type { LevelData, Reality, TileType } from '../engine/types';
 
 /**
@@ -51,6 +52,9 @@ function drift(x: number, k: number): number {
 }
 
 const STONE: TileType = 'UNIVERSAL_SOLID';
+/** A gap of shadow is plain stone while the sun shines */
+const isStone = (t: TileType | undefined, reality: Reality): boolean =>
+  t === STONE || (t === 'SHADOW_GAP' && reality === 'solar');
 export type GroundStyle = 'rock' | 'ruin' | 'carved';
 
 interface Run {
@@ -74,7 +78,7 @@ export function paintGround(
   tone: GroundTone = GROUND_TONES[reality]
 ): void {
   const stone = (c: number, r: number) =>
-    c < 0 || r < 0 || c >= level.cols || r >= level.rows || level.tiles[r][c] === STONE;
+    c < 0 || r < 0 || c >= level.cols || r >= level.rows || isStone(level.tiles[r][c], reality);
   const w = (c1 - c0 + 1) * T;
   const h = (r1 - r0 + 1) * T;
   const X = c0 * T;
@@ -250,7 +254,7 @@ export function paintGround(
     for (const run of runs(r, (c) => stone(c, r) && !stone(c, r + 1))) under(g, run, tone, style, !stone(run.a - 1, r) && !stone(run.b + 1, r), stone(Math.floor((run.a + run.b) / 2), r - 1));
   }
   for (let r = r0; r <= r1 + 1; r++) {
-    for (const run of runs(r, (c) => stone(c, r) && !stone(c, r - 1))) top(g, run, tone, style);
+    for (const run of runs(r, (c) => stone(c, r) && !stone(c, r - 1))) top(g, run, tone, style, (c) => isWater(level.tiles[run.at - 1]?.[c] ?? 'EMPTY'));
   }
   g.globalAlpha = 1;
 }
@@ -343,7 +347,7 @@ function under(g: Ctx, run: Run, tone: GroundTone, style: GroundStyle, floating:
 }
 
 /** The surface: exactly level where feet touch it, uneven below */
-function top(g: Ctx, run: Run, tone: GroundTone, style: GroundStyle): void {
+function top(g: Ctx, run: Run, tone: GroundTone, style: GroundStyle, wet: (c: number) => boolean): void {
   const x0 = run.a * T - (run.startOpen ? (style === 'carved' ? 4 : 2) : 0);
   const x1 = (run.b + 1) * T + (run.endOpen ? (style === 'carved' ? 4 : 2) : 0);
   const y = run.at * T;
@@ -407,6 +411,8 @@ function top(g: Ctx, run: Run, tone: GroundTone, style: GroundStyle): void {
   if (style === 'carved') return;
   // Tufts of grass, each a small fan of blades
   for (let x = run.a * T + 5; x < (run.b + 1) * T - 4; x += 8) {
+    // None of it grows on the bottom of the water, which has plants of its own
+    if (wet(Math.floor(x / T))) continue;
     const patch = drift(x / 58, run.at + 60);
     if (patch < (style === 'rock' ? -0.15 : 0.35)) continue;
     const q = rand(Math.round(x), run.at, 61);
@@ -461,7 +467,7 @@ function paintPatch(level: LevelData, pc: number, pr: number, reality: Reality, 
   // Edges, roots and grass reach a little past their own block
   for (let r = r0 - 2; empty && r < r0 + PATCH + 1; r++) {
     for (let c = c0 - 1; c < c0 + PATCH + 1; c++) {
-      if (level.tiles[r]?.[c] === STONE) {
+      if (isStone(level.tiles[r]?.[c], reality)) {
         empty = false;
         break;
       }

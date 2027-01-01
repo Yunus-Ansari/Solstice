@@ -1,5 +1,5 @@
-import { getTileAt } from './physics';
-import type { LevelData, RoomDoor } from './types';
+import { getTileAt, isWater } from './physics';
+import type { LevelData, RoomDoor, TileType } from './types';
 import type { WorldDef, WorldProgress } from './world';
 
 /**
@@ -9,16 +9,18 @@ import type { WorldDef, WorldProgress } from './world';
 export const MAP_PLACES: Record<string, [number, number]> = {
   'first-light': [0, 0],
   'dawnbreak-causeway': [64, -3],
-  'lantern-rest': [164, -5],
-  'split-caravan': [212, -3],
-  'twin-minarets': [143, -69],
-  'old-well': [177, 25],
+  'lantern-rest': [196, -5],
+  'split-caravan': [244, -3],
+  'twin-minarets': [175, -69],
+  'old-well': [209, 25],
   'mirror-canyon': [-120, -11],
   'mirage-thermals': [-184, -44],
   'starfall-vault': [-86, -51],
   'skyway-relay': [-14, -97],
   'dust-cellar': [-50, 40],
   'hollow-gate': [92, 97],
+  undertow: [-10, 84],
+  evenfall: [74, -25],
 };
 
 export type Point = [number, number];
@@ -27,6 +29,8 @@ export interface MapRoom {
   id: string;
   name: string;
   biome: string;
+  /** Only known from the mapmaker's map: nobody has been there yet */
+  drawn: boolean;
   /** Top left corner on the page, and the size, in tiles */
   x: number;
   y: number;
@@ -39,7 +43,28 @@ export interface MapRoom {
   rest: Point | null;
   /** Gates inside the room that are still shut */
   gates: Array<{ x: number; y0: number; y1: number }>;
+  /** Ledges and blocks to stand on. Those of one reality are marked, so the map can colour them */
+  ledges: Array<{ from: Point; to: Point; of: 'both' | 'sun' | 'moon' }>;
+  /** Water, one entry for each row of a pool; `top` is the surface */
+  water: Array<{ x0: number; x1: number; y: number; top: boolean }>;
+  /** Columns of warm air */
+  lifts: Array<{ x: number; y0: number; y1: number }>;
+  /** Where the ground is below the middle of the room */
+  floor: Point;
+  /** Corners of the squares of BLOCK tiles that hold any open space, to keep words off them */
+  blocks: Point[];
 }
+
+/** Two rooms that lie side by side share this doorway */
+export interface MapOpening {
+  at: Point;
+  way: Point;
+  /** How wide the doorway is, in tiles */
+  size: number;
+  biome: string;
+}
+
+export const BLOCK = 6;
 
 export interface MapPath {
   from: Point;
@@ -48,12 +73,15 @@ export interface MapPath {
   to: Point | null;
   toWay: Point;
   biome: string;
+  /** On the map of one area: the area this way leads to, when that is known but not drawn */
+  leads?: string;
 }
 
 export interface WorldMap {
   rooms: MapRoom[];
   /** Ways between two rooms that lie apart, and ways nobody has gone yet (`to` is null) */
   paths: MapPath[];
+  openings: MapOpening[];
 }
 
 const WAYS: Record<RoomDoor['side'], Point> = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
@@ -92,6 +120,14 @@ export function openCells(room: LevelData, broken: ReadonlySet<string>): boolean
     visit(c, r + 1);
     visit(c, r - 1);
   }
+  // A ledge one tile thick is a line on the map, not a tooth in the wall
+  const thin: Point[] = [];
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      if (!open[r][c] && open[r - 1][c] && open[r + 1][c] && isRock(getTileAt(room, c, r))) thin.push([c, r]);
+    }
+  }
+  for (const [c, r] of thin) open[r][c] = true;
   // Small ledges would only be specks of ink at this size
   const seen = open.map((line) => line.slice());
   for (let r = 0; r < rows; r++) {
@@ -160,17 +196,106 @@ export function traceOutlines(open: boolean[][]): Point[][] {
   return shapes;
 }
 
-/** Everything the traveler has walked through so far */
-export function buildWorldMap(def: WorldDef, progress: Pick<WorldProgress, 'visited' | 'broken' | 'opened'>): WorldMap {
-  const known = new Set(progress.visited.filter((id) => def.rooms[id] && MAP_PLACES[id]));
+type Standing = MapRoom['ledges'][number]['of'];
+const standing = (t: string): Standing | null =>
+  t === 'SOLAR_SOLID' || t === 'SHADOW_GAP' ? 'sun' : t === 'ECLIPSE_SOLID' || t === 'SUN_DOOR' || t === 'RUIN_STONE' ? 'moon' : t === 'CRUMBLE_BLOCK' || isRock(t) ? 'both' : null;
+
+/** What stands inside the open part of a room, as lines and rows, on the page */
+function furnish(room: LevelData, open: boolean[][], [x, y]: Point): Pick<MapRoom, 'ledges' | 'water' | 'lifts'> {
+  const at = (c: number, r: number): string => (open[r]?.[c] ? getTileAt(room, c, r) : 'EMPTY');
+  const ledges: MapRoom['ledges'] = [];
+  const water: MapRoom['water'] = [];
+  const lifts: MapRoom['lifts'] = [];
+  for (let r = 0; r < room.rows; r++) {
+    for (let c = 0; c < room.cols; c++) {
+      const t = at(c, r);
+      const of = standing(t);
+      if (of && standing(at(c, r - 1)) !== of && standing(at(c - 1, r)) !== of) {
+        let c1 = c + 1;
+        while (standing(at(c1, r)) === of && standing(at(c1, r - 1)) !== of) c1++;
+        let r1 = r + 1;
+        while (standing(at(c, r1)) === of) r1++;
+        // A single column is a wall to climb or shift through: it is drawn standing up
+        if (c1 - c === 1 && r1 - r > 1) ledges.push({ from: [x + c + 0.5, y + r], to: [x + c + 0.5, y + r1], of });
+        else ledges.push({ from: [x + c, y + r + 0.3], to: [x + c1, y + r + 0.3], of });
+      }
+      if (isWater(t as TileType) && at(c - 1, r) !== t) {
+        let c1 = c + 1;
+        while (at(c1, r) === t) c1++;
+        water.push({ x0: x + c, x1: x + c1, y: y + r, top: at(c, r - 1) !== t });
+      }
+      if (t === 'THERMAL_UPDRAFT' && at(c, r - 1) !== t) {
+        let r1 = r + 1;
+        while (at(c, r1) === t) r1++;
+        lifts.push({ x: x + c + 0.5, y0: y + r, y1: y + r1 });
+      }
+    }
+  }
+  return { ledges, water, lifts };
+}
+
+/** Columns that stand side by side are one gate, such as a grate in the floor */
+function joinGates(columns: MapRoom['gates']): MapRoom['gates'] {
+  const joined: Array<MapRoom['gates'][number] & { last: number }> = [];
+  for (const g of columns.sort((a, b) => a.x - b.x)) {
+    const before = joined.find((j) => g.x - j.last === 1 && j.y0 < g.y1 && g.y0 < j.y1);
+    if (!before) {
+      joined.push({ ...g, last: g.x });
+      continue;
+    }
+    before.x += 0.5;
+    before.last = g.x;
+    before.y0 = Math.min(before.y0, g.y0);
+    before.y1 = Math.max(before.y1, g.y1);
+  }
+  return joined.map(({ x, y0, y1 }) => ({ x, y0, y1 }));
+}
+
+function blocksOf(open: boolean[][]): Point[] {
+  const blocks = new Map<string, Point>();
+  open.forEach((line, r) =>
+    line.forEach((o, c) => {
+      const p: Point = [c - (c % BLOCK), r - (r % BLOCK)];
+      if (o) blocks.set(p.join(), p);
+    })
+  );
+  return [...blocks.values()];
+}
+
+/** The floor under the middle of the room: the lowest open tile near it */
+function floorOf(open: boolean[][], middle: number): Point {
+  const c = Math.max(0, Math.min(open[0].length - 1, Math.round(middle)));
+  for (let r = open.length - 1; r >= 0; r--) if (open[r][c]) return [c + 0.5, r + 1];
+  return [c + 0.5, open.length];
+}
+
+/**
+ * The map as the traveler has it. An area is on it once its mapmaker has given the map: rooms that
+ * were walked are drawn in full, the others only as the mapmaker's dotted outline.
+ */
+export function buildWorldMap(
+  def: WorldDef,
+  progress: Pick<WorldProgress, 'visited' | 'broken' | 'opened' | 'maps'>,
+  area?: string
+): WorldMap {
+  const been = new Set(progress.visited.filter((id) => def.rooms[id] && MAP_PLACES[id]));
+  // With an area, only its own rooms are drawn
+  const known = new Set(
+    Object.keys(MAP_PLACES).filter((id) => {
+      const biome = def.rooms[id]?.room?.biome;
+      return biome !== undefined && progress.maps.includes(biome) && (!area || biome === area);
+    })
+  );
   const broken = new Set(progress.broken);
   const rooms: MapRoom[] = [];
   const paths: MapPath[] = [];
+  const openings: MapOpening[] = [];
   for (const id of known) {
     const room = def.rooms[id];
     const place = MAP_PLACES[id];
     const [x, y] = place;
     const open = openCells(room, broken);
+    const drawn = !been.has(id);
     let n = 0;
     let sx = 0;
     let sy = 0;
@@ -195,14 +320,18 @@ export function buildWorldMap(def: WorldDef, progress: Pick<WorldProgress, 'visi
       id,
       name: room.name,
       biome: room.room!.biome,
+      drawn,
       x,
       y,
       w: room.cols,
       h: room.rows,
       shapes: traceOutlines(open).map((s) => s.map(([a, b]): Point => [x + a, y + b])),
       middle: [x + sx / Math.max(1, n), y + sy / Math.max(1, n)],
-      rest,
-      gates: [...gates.values()],
+      rest: drawn ? null : rest,
+      gates: drawn ? [] : joinGates([...gates.values()]),
+      ...(drawn ? { ledges: [], water: [], lifts: [] } : furnish(room, open, place)),
+      floor: ((f): Point => [x + f[0], y + f[1]])(floorOf(open, sx / Math.max(1, n))),
+      blocks: blocksOf(open).map(([a, b]): Point => [x + a, y + b]),
     });
     for (const d of room.room!.doors) {
       const link = def.links[`${id}:${d.id}`];
@@ -211,7 +340,8 @@ export function buildWorldMap(def: WorldDef, progress: Pick<WorldProgress, 'visi
       const other = def.rooms[link.room];
       const base = { from, fromWay: WAYS[d.side], biome: room.room!.biome };
       if (!known.has(link.room)) {
-        paths.push({ ...base, to: null, toWay: [0, 0] });
+        if (drawn) continue;
+        paths.push({ ...base, to: null, toWay: [0, 0], ...(been.has(link.room) ? { leads: other.room!.biome } : {}) });
         continue;
       }
       // Each way between two rooms is drawn once
@@ -219,7 +349,8 @@ export function buildWorldMap(def: WorldDef, progress: Pick<WorldProgress, 'visi
       const e = other.room!.doors.find((q) => q.id === link.door)!;
       const to = doorPoint(other, e, MAP_PLACES[link.room]);
       if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 2) paths.push({ ...base, to, toWay: WAYS[e.side] });
+      else openings.push({ at: from, way: base.fromWay, size: Math.max(d.c1 - d.c0, d.r1 - d.r0) + 1, biome: base.biome });
     }
   }
-  return { rooms, paths };
+  return { rooms, paths, openings };
 }

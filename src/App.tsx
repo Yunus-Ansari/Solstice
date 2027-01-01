@@ -10,11 +10,13 @@ import { DownloadModal } from './components/DownloadModal';
 import { UpdateModal, checkForAppUpdate, type AppUpdateInfo } from './components/UpdateModal';
 import { GameHUD } from './components/GameHUD';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { SettingsModal } from './components/SettingsModal';
 import { TwoPlayerSetupModal } from './components/TwoPlayerSetupModal';
 import { LevelComplete } from './components/LevelComplete';
 import { LevelEditor } from './components/LevelEditor';
 import { LevelSelect } from './components/LevelSelect';
 import { activePad, padTouched } from './engine/gamepads';
+import { AreaMap } from './components/AreaMap';
 import { MapScreen } from './components/MapScreen';
 import { MobileControls } from './components/MobileControls';
 import { PauseOverlay } from './components/PauseOverlay';
@@ -43,6 +45,8 @@ import type {
 import { CAMPAIGN_LEVELS } from './levels/campaign';
 import { generateSmartLevel } from './levels/generator';
 import { SOLSTICE_WORLD } from './levels/worldRooms';
+import { riverNearness } from './engine/river';
+import { humNearness } from './engine/speech';
 import { SolsticeRenderer } from './render/renderer';
 import {
   fetchCloudSession,
@@ -61,7 +65,6 @@ import {
 } from './storage/cosmetics';
 import {
   loadGraphicsPreset,
-  nextGraphicsPreset,
   saveGraphicsPreset,
   type GraphicsPreset,
 } from './storage/graphicsConfig';
@@ -72,7 +75,6 @@ import {
   getTotalShardsCollected,
   loadActiveStyleId,
   loadActiveTrackId,
-  clearWorldProgress,
   loadAllRecords,
   loadCustomLevels,
   loadGhostReplay,
@@ -89,9 +91,14 @@ import {
   saveTouchControlsPreference,
   saveVolumePreference,
   saveWorldProgress,
+  startWorldOver,
   unlockTrackForever,
 } from './storage/storage';
 import { isTv } from './storage/tv';
+
+/** The cloud copy: a moment after something changes, but never more often than this */
+const SYNC_DELAY = 700;
+const SYNC_EVERY = 3 * 60_000;
 
 export default function App() {
   const [mode, setMode] = useState<GameMode>('title');
@@ -102,6 +109,8 @@ export default function App() {
   const [activeStyleId, setActiveStyleId] = useState<string>(() => loadActiveStyleId());
   /** What the game was doing when the map was opened; null while it is closed */
   const [mapFrom, setMapFrom] = useState<'playing' | 'paused' | null>(null);
+  /** The quick map shows the area the player is in; the whole world is one press further */
+  const [mapOf, setMapOf] = useState<'area' | 'world'>('area');
   const [activePetId, setActivePetId] = useState<CompanionPet['id']>(() => loadActivePetId());
   const [touchPref, setTouchPref] = useState<'auto' | 'on' | 'off'>(() =>
     loadTouchControlsPreference()
@@ -147,6 +156,7 @@ export default function App() {
       window.matchMedia?.('(display-mode: fullscreen)').matches ||
       (navigator as unknown as { standalone?: boolean }).standalone === true);
   const [twoPlayerSetupMode, setTwoPlayerSetupMode] = useState<'coop' | 'versus' | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [showControllerSettings, setShowControllerSettings] = useState(false);
   const [isRemappingGamepad, setIsRemappingGamepad] = useState(false);
   const [gamepadConnected, setGamepadConnected] = useState(false);
@@ -159,6 +169,9 @@ export default function App() {
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'offline'>('idle');
   const syncTimerRef = useRef<number | null>(null);
+  const lastSyncRef = useRef(0);
+  const cloudUserRef = useRef<CloudUser | null>(null);
+  cloudUserRef.current = cloudUser;
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement)
   );
@@ -275,23 +288,42 @@ export default function App() {
     if (simRef.current) {
       simRef.current.activeStyleId = sId;
       simRef.current.setAudioState(tId, loadUnlockedTracks());
+      const world = loadWorldProgress();
+      if (world) simRef.current.takeInProgress(world);
     }
   }, []);
 
   const syncToCloudNow = useCallback(async () => {
     setSyncStatus('syncing');
+    lastSyncRef.current = Date.now();
     const res = await pushCloudSave(exportFullLocalSave());
     setSyncStatus(res.ok ? 'synced' : 'offline');
   }, []);
 
+  // Progress is always saved on the device at once. The cloud copy follows, for players who are
+  // signed in, at most once every few minutes: each one is a call on the free plan
   const scheduleCloudSync = useCallback(() => {
-    if (!cloudUser) return;
-    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    if (!cloudUserRef.current || syncTimerRef.current !== null) return;
+    const wait = Math.max(SYNC_DELAY, lastSyncRef.current + SYNC_EVERY - Date.now());
     syncTimerRef.current = window.setTimeout(() => {
       syncTimerRef.current = null;
       void syncToCloudNow();
-    }, 650);
-  }, [cloudUser, syncToCloudNow]);
+    }, wait);
+  }, [syncToCloudNow]);
+
+  /** Sends what is still waiting, when the player leaves the game or goes back to the menu */
+  const flushCloudSync = useCallback(() => {
+    if (syncTimerRef.current === null) return;
+    window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = null;
+    if (cloudUserRef.current) void syncToCloudNow();
+  }, [syncToCloudNow]);
+
+  useEffect(() => {
+    const onHide = () => document.visibilityState === 'hidden' && flushCloudSync();
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [flushCloudSync]);
 
   // Restore cloud session on boot (non-blocking, offline-safe)
   useEffect(() => {
@@ -363,22 +395,15 @@ export default function App() {
     }
   }, []);
 
-  const handleCycleTouchPref = useCallback(() => {
-    setTouchPref((prev) => {
-      const next: 'auto' | 'on' | 'off' =
-        prev === 'auto' ? 'on' : prev === 'on' ? 'off' : 'auto';
-      saveTouchControlsPreference(next);
-      return next;
-    });
+  const handleTouchPref = useCallback((next: 'auto' | 'on' | 'off') => {
+    saveTouchControlsPreference(next);
+    setTouchPref(next);
   }, []);
 
-  const handleCycleGraphicsPreset = useCallback(() => {
-    setGraphicsPreset((prev) => {
-      const next = nextGraphicsPreset(prev);
-      saveGraphicsPreset(next);
-      rendererRef.current?.setGraphicsPreset(next);
-      return next;
-    });
+  const handleGraphicsPreset = useCallback((next: GraphicsPreset) => {
+    saveGraphicsPreset(next);
+    rendererRef.current?.setGraphicsPreset(next);
+    setGraphicsPreset(next);
   }, []);
 
   // Detect touch interaction lazily in case a hybrid laptop/tablet uses touch later
@@ -492,6 +517,14 @@ export default function App() {
           inputRef.current?.rumble(0.35, 0.22, 65);
         },
         onCrumble: () => audio.playCrumble(),
+        onRuins: (what) => {
+          audio.playRuins(what);
+          if (what === 'stand') inputRef.current?.rumble(0.3, 0.16, 90);
+        },
+        onStatue: (what, near) => {
+          audio.playStatue(what, near);
+          if (what !== 'step' && near > 0.5) inputRef.current?.rumble(0.25, 0.14, 80);
+        },
         onSmash: (material) => {
           audio.playSmash(material);
           inputRef.current?.rumble(0.2, 0.3, 60);
@@ -565,7 +598,10 @@ export default function App() {
         setSnap(s);
         setMode(s.mode);
       },
-      onWorldChange: saveWorldProgress,
+      onWorldChange: (progress) => {
+        saveWorldProgress(progress);
+        scheduleCloudSync();
+      },
       onLevelComplete: (info) => {
         if (info.level.id === 'sandbox-1') {
           return {
@@ -593,7 +629,8 @@ export default function App() {
           info.ghostFrames
         );
         setRecords(loadAllRecords());
-        if (!info.level.isCustom && !info.level.isRandom) {
+        // Times made by two players together don't belong on the board of single runs
+        if (cloudUserRef.current && sim.twoPlayerMode === 'off' && !info.level.isCustom && !info.level.isRandom) {
           void submitLeaderboardEntry(
             info.level.id,
             info.timeMs,
@@ -601,10 +638,7 @@ export default function App() {
             info.shardsCollected
           );
         }
-        if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = window.setTimeout(() => {
-          void pushCloudSave(exportFullLocalSave());
-        }, 700);
+        scheduleCloudSync();
         return res;
       },
     });
@@ -643,6 +677,16 @@ export default function App() {
       },
       (_alpha, fps) => {
         sim.fps = fps;
+        // A river is only heard while it runs: frozen it is silent
+        audio.setRiver(
+          sim.mode === 'playing' && sim.realityRef.value === 'solar'
+            ? riverNearness(sim.level, sim.player.x, sim.player.y)
+            : 0
+        );
+        audio.setHum(
+          sim.world && sim.mode === 'playing' && !sim.muted ? humNearness(sim.world.def, sim.level, sim.player.x, sim.player.y) : 0,
+          sim.makerTalk?.speaking
+        );
         if (
           sim.mode === 'playing' ||
           sim.mode === 'testplay' ||
@@ -663,8 +707,10 @@ export default function App() {
       loop.stop();
       input.detach();
       window.removeEventListener('resize', onResize);
+      audio.close();
+      if (audioRef.current === audio) audioRef.current = null;
     };
-  }, [getAudio]);
+  }, [getAudio, scheduleCloudSync]);
 
   const startLevel = useCallback(
     (level: LevelData, campaignIndex: number, fromEditor = false) => {
@@ -682,7 +728,7 @@ export default function App() {
       const latestRecords = loadAllRecords();
       const latestUnlocked = loadUnlockedTracks();
       const latestActive = loadActiveTrackId();
-      const ghost = level.isRandom ? [] : loadGhostReplay(level.id);
+      const ghost = level.isRandom ? [] : loadGhostReplay(level);
       sim.loadLevel(level, {
         mode: fromEditor ? 'testplay' : 'playing',
         levelIndex: campaignIndex >= 0 ? campaignIndex : 0,
@@ -767,7 +813,7 @@ export default function App() {
   }, [unlockAudio]);
 
   const handleStartWorldOver = useCallback(() => {
-    clearWorldProgress();
+    startWorldOver();
     handleExplore();
   }, [handleExplore]);
 
@@ -822,13 +868,14 @@ export default function App() {
   }, []);
 
   const handleMainMenu = useCallback(() => {
+    flushCloudSync();
     const sim = simRef.current;
     if (sim) {
       sim.mode = 'title';
       sim.emitSnapshot();
     }
     setMode('title');
-  }, []);
+  }, [flushCloudSync]);
 
   const handleResume = useCallback(() => {
     simRef.current?.resume();
@@ -847,13 +894,18 @@ export default function App() {
   }, []);
 
   // The map exists only in Explore. The game waits while it is open
-  const handleOpenMap = useCallback(() => {
+  const openMap = useCallback((of: 'area' | 'world') => {
     const sim = simRef.current;
     if (!sim?.world || (sim.mode !== 'playing' && sim.mode !== 'paused')) return;
+    // Without a map the game goes on, and only a hint is shown
+    if (!sim.askForMap(of)) return;
     inputRef.current?.clearTouchInput();
+    setMapOf(of);
     setMapFrom(sim.mode);
     sim.pause();
   }, []);
+  const handleOpenMap = useCallback(() => openMap('area'), [openMap]);
+  const handleOpenWorldMap = useCallback(() => openMap('world'), [openMap]);
 
   const mapButtonRef = useRef(() => {});
   mapButtonRef.current = () => (simRef.current?.world ? handleOpenMap() : handleRestart());
@@ -884,16 +936,6 @@ export default function App() {
     setMapFrom(null);
     if (mapFrom === 'playing') handleResume();
   }, [mapFrom, handleResume]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Tab' || e.repeat || simRef.current?.mode !== 'playing' || !simRef.current.world) return;
-      e.preventDefault();
-      handleOpenMap();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleOpenMap]);
 
   const handleNextLevel = useCallback(() => {
     const sim = simRef.current;
@@ -935,7 +977,35 @@ export default function App() {
     availableUpdate !== null ||
     twoPlayerSetupMode !== null ||
     mapFrom !== null ||
+    showSettings ||
     showControllerSettings;
+
+  // Tab opens the map, also from the pause menu (Shift+Tab still walks through its buttons).
+  // The game doesn't listen to keys while it is paused, so leaving the pause menu is done here too.
+  const menuKeyRef = useRef<(e: KeyboardEvent) => boolean>(() => false);
+  menuKeyRef.current = (e) => {
+    const sim = simRef.current;
+    if (!sim || e.repeat || anyModalOpen) return false;
+    if (e.code === 'Tab' && !e.shiftKey && sim.world && (sim.mode === 'playing' || sim.mode === 'paused')) {
+      handleOpenMap();
+      return true;
+    }
+    if ((e.code === 'Escape' || e.code === 'KeyP') && sim.mode === 'paused') {
+      handleResume();
+      return true;
+    }
+    return false;
+  };
+  useEffect(() => {
+    // First in line, so that Esc closes a window above the pause menu without also closing the menu
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!menuKeyRef.current(e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
 
   const isInActiveGameplay =
     (mode === 'playing' || mode === 'testplay') && !anyModalOpen;
@@ -946,6 +1016,8 @@ export default function App() {
       setAvailableUpdate(null);
     } else if (showControllerSettings) {
       setShowControllerSettings(false);
+    } else if (showSettings) {
+      setShowSettings(false);
     } else if (showDownload) {
       setShowDownload(false);
     } else if (showAchievements) {
@@ -1113,10 +1185,6 @@ export default function App() {
               muted={muted}
               fromEditor={snap.fromEditor}
               randomSeed={snap.isRandom ? snap.randomSeed : undefined}
-              touchPref={touchPref}
-              graphicsPreset={graphicsPreset}
-              onCycleGraphicsPreset={handleCycleGraphicsPreset}
-              onCycleTouchPref={handleCycleTouchPref}
               onResume={handleResume}
               onRestart={handleRestart}
               onNewRandomLevel={snap.isRandom ? () => handleGenerateRandom() : undefined}
@@ -1130,13 +1198,13 @@ export default function App() {
                     }
                   : undefined
               }
-              onOpenMap={snap.world ? handleOpenMap : undefined}
+              onOpenMap={snap.world && simRef.current?.world?.progress.maps.length ? handleOpenWorldMap : undefined}
               onStartOver={snap.world ? handleStartWorldOver : undefined}
               onLevelSelect={handleOpenLevels}
               onReturnToEditor={handleReturnToEditor}
               onOpenSoundscapes={() => setShowSoundscapes(true)}
               onOpenStyles={() => setShowStyles(true)}
-              onOpenController={() => setShowControllerSettings(true)}
+              onOpenSettings={() => setShowSettings(true)}
               onMainMenu={handleMainMenu}
               onToggleMute={toggleMute}
             />
@@ -1176,7 +1244,7 @@ export default function App() {
             </button>
             {snap.world && (
               <button
-                onClick={handleOpenMap}
+                onClick={handleOpenWorldMap}
                 className="col-span-2 rounded-xl border border-[#FFD166]/45 bg-[#FFD166]/10 py-2.5 text-xs font-semibold text-[#FFE8A3]"
               >
                 Map
@@ -1211,6 +1279,12 @@ export default function App() {
               className="rounded-xl border border-[#FFD166]/35 bg-[#FFD166]/10 py-2.5 text-xs font-semibold text-[#FFE8A3]"
             >
               Styles
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              className="col-span-2 rounded-xl border border-white/15 bg-white/6 py-2.5 text-xs font-semibold text-[#FFF3D6]"
+            >
+              Settings
             </button>
             <button
               onClick={toggleMute}
@@ -1300,7 +1374,8 @@ export default function App() {
             gamepadFamily={gamepadFamily}
             gamepadConfig={gamepadConfig}
             onOpenDownload={isNativeOrInstalledApp ? undefined : () => setShowDownload(true)}
-            onOpenSettings={() => setShowControllerSettings(true)}
+            onOpenSettings={() => setShowSettings(true)}
+            onOpenController={() => setShowControllerSettings(true)}
             onExplore={handleExplore}
             onPlay={handlePlay}
             onPlay2P={handlePlay2P}
@@ -1386,7 +1461,28 @@ export default function App() {
           />
         )}
 
-      {mapFrom && simRef.current && <MapScreen sim={simRef.current} onClose={handleCloseMap} />}
+      {mapFrom && mapOf === 'area' && simRef.current && (
+        <AreaMap sim={simRef.current} onClose={handleCloseMap} onWorld={() => setMapOf('world')} />
+      )}
+      {mapFrom && mapOf === 'world' && simRef.current && <MapScreen sim={simRef.current} onClose={handleCloseMap} />}
+
+      {showSettings && (
+        <SettingsModal
+          graphicsPreset={graphicsPreset}
+          volume={volume}
+          muted={muted}
+          isFullscreen={isFullscreen}
+          touchPref={touchPref}
+          covered={showControllerSettings}
+          onGraphics={handleGraphicsPreset}
+          onVolume={handleChangeVolume}
+          onToggleMute={toggleMute}
+          onToggleFullscreen={handleToggleFullscreen}
+          onTouchPref={handleTouchPref}
+          onOpenController={() => setShowControllerSettings(true)}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
 
       {showControllerSettings && (
         <ControllerSettingsModal

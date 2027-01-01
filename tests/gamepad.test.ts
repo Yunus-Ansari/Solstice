@@ -8,7 +8,7 @@ describe('controller mapping', () => {
   it('takes a button away from the action that had it', () => {
     const m = rebind(D, 'dash', 2);
     expect(m.dash).toEqual([2]);
-    expect(m.shift).toEqual([1, 5, 7]);
+    expect(m.shift).toEqual([1, 7]);
   });
 
   it('swaps when the other action would be left with nothing', () => {
@@ -30,8 +30,19 @@ describe('controller mapping', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ mapping: { ...D, map: undefined, restart: [3, 8] }, rumbleEnabled: false }) });
     const c = loadGamepadConfig();
     expect(c.mapping.restart).toEqual([3]);
-    expect(c.mapping.map).toEqual([8]);
+    expect(c.mapping.map).toEqual([5, 8]);
     expect(c.rumbleEnabled).toBe(false);
+  });
+
+  it('gives RB to the map, unless the buttons were changed by hand', () => {
+    const saved = (shift: number[], map: number[]) => {
+      vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ mapping: { ...D, shift, map }, rumbleEnabled: true }) });
+      const { mapping } = loadGamepadConfig();
+      return [mapping.shift, mapping.map];
+    };
+    expect(saved([1, 2, 5, 7], [8])).toEqual([[1, 2, 7], [5, 8]]);
+    expect(saved([5], [8])).toEqual([[5], [8]]);
+    expect(saved([1, 2, 5, 7], [10])).toEqual([[1, 2, 5, 7], [10]]);
   });
 
   it('can always confirm and go back in menus', () => {

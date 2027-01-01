@@ -4,16 +4,13 @@ import { TILE_SIZE } from '../engine/constants';
 import { activePad } from '../engine/gamepads';
 import type { GameSimulation } from '../engine/simulation';
 import { buildWorldMap, MAP_PLACES } from '../engine/worldMap';
-import { drawBenchIcon, drawGateIcon, drawMap, drawYouIcon, fitView, mapBounds, type MapView } from '../render/mapRenderer';
+import { drawBenchIcon, drawGateIcon, drawMap, drawUnknownIcon, drawYouIcon, fitView, INK_TIME, inked, inkKey, mapBounds, type MapView } from '../render/mapRenderer';
 
 interface MapScreenProps {
   sim: GameSimulation;
   onClose: () => void;
 }
 
-/** Rooms whose ink has already dried, so only new ones are drawn before your eyes */
-const seen = new Set<string>();
-const INK_TIME = 1.1;
 
 function LegendIcon({ draw }: { draw: (ctx: CanvasRenderingContext2D) => void }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -27,9 +24,10 @@ function LegendIcon({ draw }: { draw: (ctx: CanvasRenderingContext2D) => void })
   return <canvas ref={ref} width={44} height={44} className="h-[22px] w-[22px]" />;
 }
 
-const youIcon = (c: CanvasRenderingContext2D) => drawYouIcon(c, 0, 1, 0.9, 0.99 / 0.7);
-const benchIcon = (c: CanvasRenderingContext2D) => drawBenchIcon(c, 0, 0, 0.95, false);
-const gateIcon = (c: CanvasRenderingContext2D) => drawGateIcon(c, 0, 1, 1.2);
+const youIcon = (c: CanvasRenderingContext2D) => drawYouIcon(c, 0, 0, 0.85, 0, false);
+const unknownIcon = (c: CanvasRenderingContext2D) => drawUnknownIcon(c, 0, 0, 1, 0);
+const benchIcon = (c: CanvasRenderingContext2D) => drawBenchIcon(c, 0, 0, 1, false);
+const gateIcon = (c: CanvasRenderingContext2D) => drawGateIcon(c, 0, 0, 1);
 
 /** The map of Explore: every room walked through so far, drawn from the room itself. */
 export function MapScreen({ sim, onClose }: MapScreenProps) {
@@ -59,7 +57,7 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || !scene) return;
     const fresh = new Map<string, number>();
-    for (const r of scene.map.rooms) if (!seen.has(r.id)) fresh.set(r.id, 0);
+    for (const r of scene.map.rooms) if (!inked.has(inkKey(r))) fresh.set(r.id, 0);
     let raf = 0;
     let w = 0;
     let h = 0;
@@ -82,7 +80,7 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
       for (const id of fresh.keys()) {
         const k = Math.max(0, Math.min(1, (t - 0.15 - i++ * 0.12) / INK_TIME));
         fresh.set(id, k);
-        if (k === 1) seen.add(id);
+        if (k === 1) for (const r of scene.map.rooms) if (r.id === id) inked.add(inkKey(r));
       }
       // The right stick moves the page, the triggers bring it nearer or farther
       const pad = activePad();
@@ -187,10 +185,16 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
 
   if (!world || !scene) return null;
   const button =
-    'flex h-10 w-10 items-center justify-center rounded-full border border-[#F6CE8A]/40 bg-[#0B0E1D]/85 text-[#FFF3D6] transition hover:border-[#F6CE8A] hover:text-[#FFD166]';
+    'pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.07] text-[#EFE9DB]/80 transition hover:bg-white/15 hover:text-white';
+  const key: Array<[string, (c: CanvasRenderingContext2D) => void]> = [
+    ['You', youIcon],
+    ['Rest point', benchIcon],
+    ['Closed gate', gateIcon],
+    ['Not explored', unknownIcon],
+  ];
 
   return (
-    <div role="dialog" aria-label="Map" className="fixed inset-0 z-40 select-none overflow-hidden bg-[#0A0D20] text-[#FFF3D6]">
+    <div role="dialog" aria-label="Map" className="fixed inset-0 z-40 select-none overflow-hidden bg-[#080A12] text-[#EFE9DB]">
       <canvas
         ref={canvasRef}
         className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing"
@@ -203,44 +207,34 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
         onPointerCancel={lift}
       />
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-6 [@media(max-height:460px)]:p-5"
-        style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}
+        className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-[#080A12] to-transparent p-5 pb-8 [@media(max-height:460px)]:p-3"
+        style={{ paddingTop: 'max(1.1rem, env(safe-area-inset-top))' }}
       >
-        <div className="pl-3 pt-1 font-mono-tech text-[11px] leading-5 text-[#FFF3D6]/75">
-          <div>
-            Rooms {scene.map.rooms.length} / {Object.keys(world.def.rooms).length}
-          </div>
-          <div>
-            Shards {world.progress.shards.length} / {world.def.shardsTotal}
-          </div>
+        <div className="pl-1 pt-2 text-[13px] leading-5 text-[#EFE9DB]/70">
+          Rooms {scene.map.rooms.length}/{Object.keys(world.def.rooms).length}
+          <span className="px-2 opacity-50">·</span>
+          Shards {world.progress.shards.length}/{world.def.shardsTotal}
         </div>
-        <button onClick={onClose} aria-label="Close map" title="Close (Tab)" className={`pointer-events-auto ${button}`}>
+        <button onClick={onClose} aria-label="Close map" title="Close (Tab)" className={button}>
           <X className="h-4 w-4" />
         </button>
       </div>
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-6 [@media(max-height:460px)]:p-5"
-        style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-[#080A12] to-transparent p-5 pt-8 [@media(max-height:460px)]:p-3"
+        style={{ paddingBottom: 'max(1.1rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-2 text-xs text-[#FFF3D6]/85">
-          <span className="flex items-center gap-1.5">
-            <LegendIcon draw={youIcon} /> You
-          </span>
-          <span className="flex items-center gap-1.5">
-            <LegendIcon draw={benchIcon} /> Rest point
-          </span>
-          <span className="flex items-center gap-1.5">
-            <LegendIcon draw={gateIcon} /> Closed gate
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="px-1 text-[#FFF7DF]">✦</span> Not explored yet
-          </span>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pb-2 pl-1 text-[13px] text-[#EFE9DB]/70">
+          {key.map(([name, draw]) => (
+            <span key={name} className="flex items-center gap-1.5">
+              <LegendIcon draw={draw} /> {name}
+            </span>
+          ))}
         </div>
-        <div className="flex shrink-0 gap-2 sm:mr-24">
-          <button onClick={() => change(0, 0, 0.75)} aria-label="Zoom out" className={`pointer-events-auto ${button}`}>
+        <div className="flex shrink-0 gap-2">
+          <button onClick={() => change(0, 0, 0.75)} aria-label="Zoom out" className={button}>
             <Minus className="h-4 w-4" />
           </button>
-          <button onClick={() => change(0, 0, 1.33)} aria-label="Zoom in" className={`pointer-events-auto ${button}`}>
+          <button onClick={() => change(0, 0, 1.33)} aria-label="Zoom in" className={button}>
             <Plus className="h-4 w-4" />
           </button>
           <button
@@ -250,7 +244,7 @@ export function MapScreen({ sim, onClose }: MapScreenProps) {
             }}
             aria-label="Find me"
             title="Find me"
-            className={`pointer-events-auto ${button}`}
+            className={button}
           >
             <LocateFixed className="h-4 w-4" />
           </button>

@@ -1,7 +1,9 @@
 import { getNpcsForLevel } from '../data/storyNpcs';
 import { TILE_SIZE as T } from './constants';
-import { getTileAt } from './physics';
-import type { LevelData, PlayerState } from './types';
+import { getTileAt, isTileSolid } from './physics';
+import { riversOf } from './river';
+import { statuesOf } from './statues';
+import type { LevelData, PlayerState, TileType } from './types';
 
 /**
  * Things that stand around or hang in the rooms of Explore and answer to the traveler. None of
@@ -42,10 +44,66 @@ const hash = (c: number, r: number, k: number): number => {
   return v - Math.floor(v);
 };
 
-/** Whether propsRenderer hangs one of its large lanterns in this column */
-export function lanternColumn(level: LevelData, c: number): number | null {
-  const h = ((c * 2654435761 + level.cols * 31) >>> 0) % 100;
-  return h < 14 && c % 3 === 0 ? h : null;
+/** One of the large lanterns on a long chain. Only a picture: nothing bumps into it */
+export interface Lantern {
+  col: number;
+  /** Where the chain begins, its length, and the first thing below it, all in pixels */
+  top: number;
+  chain: number;
+  floor: number;
+  /** Whether there is ground below it for its light to fall on */
+  lit: boolean;
+  seed: number;
+}
+export const LANTERN_W = 48;
+export const LANTERN_H = 57.6;
+/** Free space kept around the lamp itself, and over anything but broad ground, so one can stand there */
+const AROUND = 2;
+const HEADROOM = 88;
+/** Ground this many blocks wide counts as broad: a lantern may hang low over it, to be walked past */
+const BROAD = 9;
+
+const hungIn = new WeakMap<LevelData, Lantern[]>();
+
+/** Whether water falls from the roof in this column */
+const underFall = (level: LevelData, c: number): boolean =>
+  riversOf(level).some((v) => v.spring !== null && (v.flow > 0 ? c > v.c0 - 3 && c < v.c0 + 5 : c > v.c0 + v.cols - 6 && c < v.c0 + v.cols + 2));
+
+/** The large lanterns of a level, always in the same places and never up against a platform */
+export function lanternsOf(level: LevelData): Lantern[] {
+  let list = hungIn.get(level);
+  if (list) return list;
+  list = [];
+  hungIn.set(level, list);
+  const at = (c: number, r: number): TileType => level.tiles[r]?.[c] ?? 'EMPTY';
+  const stone = (t: TileType): boolean => t === 'UNIVERSAL_SOLID' || t === 'SOLAR_SOLID' || t === 'ECLIPSE_SOLID';
+  for (let c = 3; c < level.cols - 1; c += 3) {
+    const seed = ((c * 2654435761 + level.cols * 31) >>> 0) % 100;
+    if (seed >= 14 || underFall(level, c)) continue;
+    let roof = 0;
+    while (roof < level.rows - 4 && !(stone(at(c, roof)) && at(c, roof + 1) === 'EMPTY' && at(c, roof + 2) === 'EMPTY')) roof++;
+    if (roof >= level.rows - 4) continue;
+    // Down to the ground, or to where it gets too narrow. Over a pit it stays high, so it never
+    // makes a deadly drop look like a safe place
+    let below = roof + 1;
+    while (below < level.rows && [c - 1, c, c + 1].every((q) => at(q, below) === 'EMPTY')) below++;
+    if (below === level.rows) below = Math.min(below, roof + 7);
+    const top = (roof + 1) * T;
+    const floor = below * T;
+    let broad = 0;
+    while (broad < BROAD && isTileSolid(at(c - 4 + broad, below), 'solar') && isTileSolid(at(c - 4 + broad, below), 'eclipse')) broad++;
+    // Ends around two blocks over broad ground, unless the ceiling is very high
+    const gap = broad === BROAD ? 34 + (seed % 4) * 9 : HEADROOM + (seed % 4) * 9;
+    const clear = (chain: number): boolean => {
+      for (let r = Math.floor((top + chain - 14) / T); r <= Math.floor((top + chain + LANTERN_H + 14) / T); r++)
+        for (let q = c - AROUND; q <= c + AROUND; q++) if (r > roof && at(q, r) !== 'EMPTY') return false;
+      return true;
+    };
+    let chain = Math.min(230 + (seed % 5) * 14, floor - top - LANTERN_H - gap);
+    while (chain >= 28 && !clear(chain)) chain -= 6;
+    if (chain >= 28) list.push({ col: c, top, chain, floor, lit: at(c, below) !== 'EMPTY', seed });
+  }
+  return list;
 }
 
 const known = new WeakMap<LevelData, Prop[]>();
@@ -72,9 +130,10 @@ export function propsOf(level: LevelData): Prop[] {
     })
   );
   for (const n of getNpcsForLevel(level.id)) {
-    const a = anchors[n.anchor];
-    if (a) busy.push([a[0] + n.offsetCols, a[1], 3]);
+    const a = n.at ?? anchors[n.anchor];
+    if (a) busy.push([a[0] + (n.at ? 0 : n.offsetCols), a[1], 3]);
   }
+  for (const s of statuesOf(level.id)) for (let c = Math.floor(s.from) - 2; c <= s.to + 2; c++) busy.push([c, s.row, 1]);
   const free = (c: number, r: number): boolean =>
     busy.every(([bc, br, d]) => Math.abs(bc - c) > d || Math.abs(br - r) > Math.max(1, d));
 
@@ -95,9 +154,10 @@ export function propsOf(level: LevelData): Prop[] {
       if (below === 'UNIVERSAL_SOLID' && above === 'EMPTY' && hash(c, r, 7) < 0.055 && free(c, r)) {
         list.push({ kind: pick(set.stand, hash(c, r, 6)), key, x: (c + 0.5) * T + (seed - 0.5) * 10, y: (r + 1) * T, chain: 0, seed });
       } else if (above === 'UNIVERSAL_SOLID' && hash(c, r, 8) < 0.07 && free(c, r)) {
-        if ([c - 1, c, c + 1].some((q) => lanternColumn(level, q) !== null)) continue;
-        let room = 1;
-        while (room < 12 && getTileAt(level, c, r + room) === 'EMPTY') room++;
+        if (underFall(level, c) || lanternsOf(level).some((l) => Math.abs(l.col - c) < 3)) continue;
+        // Nothing beside it either: it swings
+        let room = 0;
+        while (room < 12 && [c - 1, c, c + 1].every((q) => getTileAt(level, q, r + room) === 'EMPTY')) room++;
         if (room < 5) continue;
         // Low enough for a jump to reach where the ceiling allows it
         const chain = Math.min(12 + seed * 90, room * T - 96);

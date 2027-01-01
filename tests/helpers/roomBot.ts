@@ -1,6 +1,8 @@
 import { FIXED_DT, TILE_SIZE } from '../../src/engine/constants';
 import { createPlayerAt, stepPlayerPhysics } from '../../src/engine/physics';
 import type { CrumbleBlockState, DashOrbState, InputState, LevelData, PlayerState, Reality } from '../../src/engine/types';
+import { RUINS_STAND, stepRuins } from '../../src/engine/ruins';
+import { crownOf, statuesOf, createStatues } from '../../src/engine/statues';
 import { doorUnderPlayer } from '../../src/engine/world';
 
 export interface Move {
@@ -8,6 +10,8 @@ export interface Move {
   jump: boolean;
   shift: boolean;
   dash: boolean;
+  /** Waits on a statue until it has walked to its other end: 1 from the first to the last, -1 back */
+  ride?: 1 | -1;
 }
 
 // Exactly what the phone controls offer: left, right, jump, shift, dash (sideways only)
@@ -24,6 +28,8 @@ interface Node {
   p: PlayerState;
   reality: Reality;
   held: boolean;
+  /** How far the ruins of the room have come, see stepRuins */
+  ruins: number;
   from?: Node;
   move?: Move;
 }
@@ -42,6 +48,8 @@ function keyOf(n: Node): string {
     p.dashTimer > 0 ? 1 : 0,
     n.held ? 1 : 0,
     n.reality === 'solar' ? 1 : 0,
+    // Standing still to wait for the ruins is a step forward too, so it is counted move by move
+    p.grounded && Math.abs(p.vx) < 20 ? Math.round(n.ruins * 12) : Math.floor(n.ruins * 4),
   ].join(',');
 }
 
@@ -104,6 +112,12 @@ export function exploreRoom(
   start: BotStart,
   opts: {
     noDash?: boolean;
+    /** Stay on the side it starts on */
+    noShift?: boolean;
+    /** As if the statues never woke: they stay where they are at first */
+    noRide?: boolean;
+    /** As if the ruins never rose again */
+    noRuins?: boolean;
     maxStates?: number;
     stopAtAnyDoor?: boolean;
     exhaust?: boolean;
@@ -132,8 +146,17 @@ export function exploreRoom(
   );
   const doorTotal = room.room?.doors.length ?? 0;
   const res: BotResult = { doors: new Set(), routes: new Map(), shards: new Set(), touched: new Set(), stands: [], states: 0 };
-  const moves = opts.noDash ? MOVES.filter((m) => !m.dash) : MOVES;
+  const moves = MOVES.filter((m) => !(opts.noDash && m.dash) && !(opts.noShift && m.shift));
   const maxStates = opts.maxStates ?? 60000;
+
+  // A statue comes to both of its ends, and one can wait for it. So to the bot it is at both
+  const statues = createStatues(room.id, 'solar').map((s, i) => {
+    const way = (statuesOf(room.id)[i].to - statuesOf(room.id)[i].from) * TILE_SIZE;
+    const first = crownOf(s);
+    const last = { ...first, x0: first.x0 + way, x1: first.x1 + way };
+    return { way, first, last, asleep: crownOf(createStatues(room.id, 'solar', start.col)[i]) };
+  });
+  const platforms = statues.flatMap((s) => (opts.noRide ? [s.asleep] : [s.first, s.last]));
 
   const seen = new Set<string>();
   const stood = new Set<string>();
@@ -165,6 +188,7 @@ export function exploreRoom(
     p: clonePlayer(createPlayerAt(start.col, start.row)),
     reality: start.reality,
     held: false,
+    ruins: start.reality === 'eclipse' ? 0.999 : 0,
   });
 
   let low = 0;
@@ -178,10 +202,29 @@ export function exploreRoom(
     if (low >= levels.length) break;
     const n = levels[low].pop()!;
     res.states++;
+    if (!opts.noRide && n.reality === 'eclipse' && n.p.grounded && Math.abs(n.p.vx) < 1) {
+      for (const s of statues) {
+        for (const [slab, ride] of [[s.first, 1], [s.last, -1]] as const) {
+          if (Math.abs(n.p.y + n.p.h - slab.y) > 1 || n.p.x + n.p.w <= slab.x0 || n.p.x >= slab.x1) continue;
+          const p = clonePlayer(n.p);
+          p.x += s.way * ride;
+          p.vx = 0;
+          // The ride takes seconds, so shift and dash are ready again
+          p.phaseCooldownTimer = 0;
+          p.dashCooldownTimer = 0;
+          p.dashAvailable = true;
+          const move: Move = { x: 0, jump: false, shift: false, dash: false, ride };
+          push({ p, reality: 'eclipse', held: false, ruins: opts.noRuins ? n.ruins : 1, from: n, move });
+        }
+      }
+    }
     for (const m of moves) {
       if (m.dash && (!n.p.dashAvailable || n.p.dashTimer > 0)) continue;
       const p = clonePlayer(n.p);
       const reality = { value: n.reality };
+      let ruins = n.ruins;
+      if (ruins === 1) crumbleMap.set(RUINS_STAND, { key: RUINS_STAND, col: -1, row: -1, state: 'solid', timer: 0 });
+      else crumbleMap.delete(RUINS_STAND);
       let ended = false;
       for (let t = 0; t < TICKS_PER_MOVE; t++) {
         const firstTick = t === 0;
@@ -198,11 +241,12 @@ export function exploreRoom(
           anyActionPressed: true,
         };
         for (const o of orbs) o.active = true;
-        const ev = stepPlayerPhysics(p, input, room, reality, [], FIXED_DT, { crumbleMap, dashOrbs: orbs });
+        const ev = stepPlayerPhysics(p, input, room, reality, [], FIXED_DT, { crumbleMap, dashOrbs: orbs, platforms });
         if (ev.died) {
           ended = true;
           break;
         }
+        if (!opts.noRuins) ruins = stepRuins(ruins, FIXED_DT, room, reality.value, p, crumbleMap);
         const cx = p.x + p.w / 2;
         const cy = p.y + p.h / 2;
         const here = room.tiles[Math.floor(cy / TILE_SIZE)]?.[Math.floor(cx / TILE_SIZE)];
@@ -229,9 +273,27 @@ export function exploreRoom(
           break;
         }
       }
-      if (!ended) push({ p, reality: reality.value, held: m.jump, from: n, move: m });
+      if (!ended) push({ p, reality: reality.value, held: m.jump, ruins, from: n, move: m });
     }
     if (!opts.exhaust && res.doors.size === doorTotal && res.shards.size === shardTiles.length) break;
   }
   return res;
+}
+
+/**
+ * A long climb can outlast the search from the door. Shards still missing are looked for again from
+ * the places the bot already stood on, those nearest in height first.
+ */
+export function climbOn(room: LevelData, res: BotResult): void {
+  room.tiles.forEach((row, r) =>
+    row.forEach((t, c) => {
+      const key = `${c},${r}`;
+      if (!t.startsWith('SHARD_') || res.shards.has(key)) return;
+      const far = (s: BotStart) => Math.abs(s.row - r) * 3 + Math.abs(s.col - c);
+      for (const from of [...res.stands].sort((a, b) => far(a) - far(b)).slice(0, 6)) {
+        for (const found of exploreRoom(room, from, { maxStates: 30000 }).shards) res.shards.add(found);
+        if (res.shards.has(key)) return;
+      }
+    })
+  );
 }

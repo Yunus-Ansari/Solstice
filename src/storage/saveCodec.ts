@@ -1,13 +1,15 @@
 import { CHAR_TO_TILE, TILE_TO_CHAR, validateLevel } from '../levels/levelSchema';
 import type { GhostFrame, LevelData, Reality, TileType } from '../engine/types';
+import { sanitizeWorldProgress, type WorldProgress } from '../engine/world';
+import { SOLSTICE_WORLD } from '../levels/worldRooms';
 import type { FullLocalSave } from './storage';
 
 /**
  * Compact tuple format for ghost replays:
  * [timeMs, roundedX, roundedY, facing (1|-1 -> 1|0), reality ('solar'|'eclipse' -> 0|1)]
- * ~4x smaller than JSON objects with full keys!
+ * ~4x smaller than JSON objects with full keys! The first one also carries the mark of its layout.
  */
-export type CompactGhostTuple = [number, number, number, 0 | 1, 0 | 1];
+export type CompactGhostTuple = [number, number, number, 0 | 1, 0 | 1, string?];
 
 export interface CompactLevel {
   id: string;
@@ -33,6 +35,7 @@ export interface CompactCloudSave {
   customLevels: Array<CompactLevel | LevelData>;
   /** Capped compact ghost tuples; personal full ghosts stay in localStorage */
   ghosts: Record<string, CompactGhostTuple[] | GhostFrame[]>;
+  world?: WorldProgress;
 }
 
 const MAX_CLOUD_GHOST_POINTS = 120; // Keeps cloud ghosts under ~3 KB/level while remaining smooth
@@ -55,6 +58,7 @@ export function encodeGhostCompact(frames: GhostFrame[], maxPoints = MAX_CLOUD_G
     ]);
     if (idx === frames.length - 1) break;
   }
+  if (frames[0].level) out[0][5] = frames[0].level;
   return out;
 }
 
@@ -69,6 +73,7 @@ export function decodeGhostCompact(raw: unknown): GhostFrame[] {
         y: Number(item[2]) || 0,
         facing: item[3] === 1 ? 1 : -1,
         reality: item[4] === 0 ? 'solar' : 'eclipse',
+        ...(typeof item[5] === 'string' ? { level: item[5] } : {}),
       });
     } else if (item && typeof item === 'object' && 't' in item) {
       // Legacy object format
@@ -133,7 +138,10 @@ export function decodeLevelCompact(raw: unknown): LevelData | null {
  * Zero impact on gameplay quality or localStorage personal ghosts.
  */
 export function encodeCloudSave(save: FullLocalSave): CompactCloudSave {
-  const ghostEntries = Object.entries(save.ghosts ?? {}).slice(0, MAX_CLOUD_GHOST_LEVELS);
+  const ghostEntries = Object.entries(save.ghosts ?? {})
+    // Recordings that know their layout first: the others are not shown any more
+    .sort(([, a], [, b]) => Number(Boolean(b[0]?.level)) - Number(Boolean(a[0]?.level)))
+    .slice(0, MAX_CLOUD_GHOST_LEVELS);
   const compactGhosts: Record<string, CompactGhostTuple[]> = {};
   for (const [id, frames] of ghostEntries) {
     if (Array.isArray(frames) && frames.length > 0) {
@@ -149,6 +157,7 @@ export function encodeCloudSave(save: FullLocalSave): CompactCloudSave {
     volume: typeof save.volume === 'number' ? save.volume : 0.85,
     customLevels: (save.customLevels ?? []).slice(0, 30).map(encodeLevelCompact),
     ghosts: compactGhosts,
+    ...(save.world ? { world: save.world } : {}),
   };
 }
 
@@ -180,6 +189,7 @@ export function decodeCloudSave(raw: unknown): Partial<FullLocalSave> | null {
     volume: typeof obj.volume === 'number' ? obj.volume : 0.85,
     customLevels,
     ghosts,
+    world: sanitizeWorldProgress(SOLSTICE_WORLD, obj.world),
   };
 }
 

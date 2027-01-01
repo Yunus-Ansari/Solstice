@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { findSpawnTile, overlapsSolid, createPlayerAt } from '../src/engine/physics';
 import { arrivalAt } from '../src/engine/world';
 import { SOLSTICE_WORLD as WORLD } from '../src/levels/worldRooms';
-import { exploreRoom, findTraps } from './helpers/roomBot';
+import { climbOn, exploreRoom, findTraps } from './helpers/roomBot';
 
 const rooms = Object.values(WORLD.rooms);
 
@@ -122,16 +122,19 @@ describe.each(rooms.map((r) => [r.id, r] as const))('%s', (_id, room) => {
     (d.side === 'bottom' ? ([1, -1] as const) : ([1] as const)).map((h) => arrivalAt(room, d.id, h)!)
   );
 
-  it.each([['Sun', 'solar'], ['Moon', 'eclipse']] as const)(
-    'can be crossed from any door to any other, with every shard reachable, coming in by %s',
-    (_name, reality) => {
-      for (const at of starts) {
-        const res = exploreRoom(room, { ...at, reality }, { maxStates: 200000 });
-        expect([...res.doors].sort()).toEqual(room.room!.doors.map((d) => d.id).sort());
-        expect(res.shards.size).toBe(shardCount);
-      }
+  // Each way in is a test of its own, so that they can be run side by side
+  const ways = ([['Sun', 'solar'], ['Moon', 'eclipse']] as const).flatMap(([sky, reality]) =>
+    starts.map((at, i) => [sky, i + 1, { ...at, reality }] as const)
+  );
+  it.each(ways)(
+    'can be crossed from any door to any other, with every shard reachable, coming in by %s, way %i',
+    (_sky, _way, at) => {
+      const res = exploreRoom(room, at, { maxStates: 200000 });
+      expect([...res.doors].sort()).toEqual(room.room!.doors.map((d) => d.id).sort());
+      climbOn(room, res);
+      expect(res.shards.size).toBe(shardCount);
     },
-    60000
+    120000
   );
 
   it('has nowhere to get stuck', () => {

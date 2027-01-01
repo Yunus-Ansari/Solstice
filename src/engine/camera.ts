@@ -53,7 +53,9 @@ export function updateCamera(
   level: LevelData,
   player: PlayerState,
   dt: number,
-  lookYInput = 0
+  lookYInput = 0,
+  /** Shows more of what is above (less than 0) or below while nobody looks up or down on purpose */
+  lift = 0
 ): void {
   const { maxX, maxY } = getBounds(level);
   if (maxX === 0 && maxY === 0) {
@@ -72,8 +74,8 @@ export function updateCamera(
 
   // Smooth Camera Look Up / Down Peek (±110px when holding Up/Down while standing still)
   const canPeek = player.grounded && Math.abs(player.vx) < 30 && Math.abs(lookYInput) > 0.25;
-  const desiredPeekY = canPeek ? Math.sign(lookYInput) * 110 : 0;
-  const peekBlend = 1 - Math.exp(-(canPeek ? 5.5 : 7.5) * dt);
+  const desiredPeekY = canPeek ? Math.sign(lookYInput) * 110 : lift;
+  const peekBlend = 1 - Math.exp(-(canPeek ? 5.5 : lift ? 2.4 : Math.abs(lookYInput) > 0.25 ? 7.5 : 4.5) * dt);
   cam.peekY += (desiredPeekY - cam.peekY) * peekBlend;
 
   const targetX = Math.max(

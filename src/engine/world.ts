@@ -55,8 +55,12 @@ export interface WorldProgress {
   opened: string[];
   /** Lamps lit, as "room:col,row" keys */
   lamps: string[];
+  /** Areas the mapmaker has given the map of */
+  maps: string[];
   timeMs: number;
   deaths: number;
+  /** When the player last chose to start over (0 = never), so an older save can't bring it back */
+  restartedAt: number;
 }
 
 export interface Arrival {
@@ -225,8 +229,10 @@ export function createWorldProgress(def: WorldDef): WorldProgress {
     broken: [],
     opened: [],
     lamps: [],
+    maps: [],
     timeMs: 0,
     deaths: 0,
+    restartedAt: 0,
   };
 }
 
@@ -331,7 +337,29 @@ export function sanitizeWorldProgress(def: WorldDef, raw: unknown): WorldProgres
     broken: keepKeys(p.broken, (t) => t === 'BREAKABLE_WALL'),
     opened: [...new Set(strings(p.opened))].filter((r) => def.rooms[r]),
     lamps: keepKeys(p.lamps, (t) => t === 'LAMP'),
+    maps: [...new Set(strings(p.maps))].filter((m) => Object.values(def.rooms).some((r) => r.room!.biome === m)),
     timeMs: count(p.timeMs),
     deaths: Math.round(count(p.deaths)),
+    restartedAt: count(p.restartedAt),
+  };
+}
+
+/**
+ * Joins the progress of two devices. Nothing found on either is lost; the traveler stands where
+ * they played longest. After starting over, only progress made since then counts.
+ */
+export function mergeWorldProgress(a: WorldProgress | null, b: WorldProgress | null): WorldProgress | null {
+  if (!a || !b) return a ?? b;
+  if (a.restartedAt !== b.restartedAt) return a.restartedAt > b.restartedAt ? a : b;
+  const far = b.timeMs > a.timeMs ? b : a;
+  const both = (x: string[], y: string[]): string[] => [...new Set([...x, ...y])];
+  return {
+    ...far,
+    visited: both(a.visited, b.visited),
+    shards: both(a.shards, b.shards),
+    broken: both(a.broken, b.broken),
+    opened: both(a.opened, b.opened),
+    lamps: both(a.lamps, b.lamps),
+    maps: both(a.maps, b.maps),
   };
 }

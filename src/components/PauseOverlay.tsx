@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Gamepad2, Home, Layers, Map as MapIcon, Music, Palette, Play, RotateCcw, Shuffle, Smartphone, Sparkles, Volume2, VolumeX } from 'lucide-react';
-import type { GraphicsPreset } from '../storage/graphicsConfig';
+import { ArrowLeft, Check, Copy, Home, Layers, Map as MapIcon, Music, Palette, Play, RotateCcw, Settings, Shuffle, Volume2, VolumeX } from 'lucide-react';
 import { StartOverButton } from './StartOverButton';
 
 interface PauseOverlayProps {
@@ -8,10 +7,6 @@ interface PauseOverlayProps {
   muted: boolean;
   fromEditor: boolean;
   randomSeed?: string;
-  touchPref: 'auto' | 'on' | 'off';
-  graphicsPreset?: GraphicsPreset;
-  onCycleGraphicsPreset?: () => void;
-  onCycleTouchPref: () => void;
   onResume: () => void;
   onRestart: () => void;
   onNewRandomLevel?: () => void;
@@ -23,7 +18,7 @@ interface PauseOverlayProps {
   onReturnToEditor: () => void;
   onOpenSoundscapes: () => void;
   onOpenStyles: () => void;
-  onOpenController: () => void;
+  onOpenSettings: () => void;
   onMainMenu: () => void;
   onToggleMute: () => void;
 }
@@ -33,10 +28,6 @@ export function PauseOverlay({
   muted,
   fromEditor,
   randomSeed,
-  touchPref,
-  graphicsPreset,
-  onCycleGraphicsPreset,
-  onCycleTouchPref,
   onResume,
   onRestart,
   onNewRandomLevel,
@@ -47,7 +38,7 @@ export function PauseOverlay({
   onReturnToEditor,
   onOpenSoundscapes,
   onOpenStyles,
-  onOpenController,
+  onOpenSettings,
   onMainMenu,
   onToggleMute,
 }: PauseOverlayProps) {
@@ -156,32 +147,13 @@ export function PauseOverlay({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={onOpenController}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300/30 bg-emerald-400/10 py-1.5 text-[11px] font-mono-tech text-emerald-200 transition hover:bg-emerald-400/20"
-            >
-              <Gamepad2 className="h-3.5 w-3.5" />
-              Controller
-            </button>
-            <button
-              onClick={onCycleTouchPref}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/5 py-1.5 text-[11px] font-mono-tech text-[#FFF3D6]/75 transition hover:bg-white/10"
-            >
-              <Smartphone className="h-3.5 w-3.5 text-[#38F2E6]" />
-              Touch: {touchPref.toUpperCase()}
-            </button>
-          </div>
-
-          {graphicsPreset && onCycleGraphicsPreset && (
-            <button
-              onClick={onCycleGraphicsPreset}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#FFD166]/28 bg-[#FFD166]/[0.07] py-1.5 text-[11px] font-mono-tech text-[#FFE8A3] transition hover:bg-[#FFD166]/15"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#FFD166]" />
-              Graphics: {graphicsPreset.toUpperCase()}
-            </button>
-          )}
+          <button
+            onClick={onOpenSettings}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-sm font-semibold text-[#FFF3D6] transition hover:border-[#FFD166]/55 hover:bg-white/10"
+          >
+            <Settings className="h-4 w-4" />
+            Settings
+          </button>
 
           <div className="mt-1 grid grid-cols-2 gap-2">
             <button

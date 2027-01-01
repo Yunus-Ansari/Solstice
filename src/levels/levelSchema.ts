@@ -8,6 +8,7 @@ export const CHAR_TO_TILE: Record<string, TileType> = {
   'E': 'ECLIPSE_SOLID',
   '^': 'SOLAR_SPIKE',
   'v': 'ECLIPSE_SPIKE',
+  '!': 'THORNS',
   'L': 'PHASE_LOCK_ZONE',
   '~': 'WATER_ICE',
   'U': 'THERMAL_UPDRAFT',
@@ -32,6 +33,11 @@ export const CHAR_TO_TILE: Record<string, TileType> = {
   '/': 'LEVER',
   'i': 'LAMP',
   'u': 'JAR',
+  '<': 'RIVER_LEFT',
+  '>': 'RIVER_RIGHT',
+  'H': 'SUN_DOOR',
+  '%': 'SHADOW_GAP',
+  '=': 'RUIN_STONE',
 };
 
 export const TILE_TO_CHAR: Record<TileType, string> = {
@@ -41,6 +47,7 @@ export const TILE_TO_CHAR: Record<TileType, string> = {
   ECLIPSE_SOLID: 'E',
   SOLAR_SPIKE: '^',
   ECLIPSE_SPIKE: 'v',
+  THORNS: '!',
   PHASE_LOCK_ZONE: 'L',
   WATER_ICE: '~',
   THERMAL_UPDRAFT: 'U',
@@ -66,6 +73,11 @@ export const TILE_TO_CHAR: Record<TileType, string> = {
   LAMP: 'i',
   JAR: 'u',
   SEALED_GATE: 'G',
+  RIVER_LEFT: '<',
+  RIVER_RIGHT: '>',
+  SUN_DOOR: 'H',
+  SHADOW_GAP: '%',
+  RUIN_STONE: '=',
   // World-room openings are never authored in the editor, so they export as plain air
   DOOR: '.',
 };

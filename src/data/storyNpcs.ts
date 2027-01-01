@@ -4,7 +4,7 @@
  * Each NPC anchors automatically to the level's SPAWN or CHECKPOINT tile with a small
  * horizontal offset so it never floats in midair and never alters level collision/tests.
  */
-export type NpcKind = 'keeper' | 'monolith' | 'scholar' | 'spirit';
+export type NpcKind = 'keeper' | 'monolith' | 'scholar' | 'spirit' | 'mapmaker';
 
 export interface StoryNpcDef {
   levelId: string;
@@ -14,8 +14,14 @@ export interface StoryNpcDef {
   anchor: 'spawn' | 'checkpoint';
   /** Offset in tiles horizontally from the anchor (positive = right, negative = left) */
   offsetCols: number;
+  /** Stands on this tile [col, row] instead of beside a landmark */
+  at?: [number, number];
   /** 1-2 poetic lines shown as a non-blocking whisper when the player walks near */
   line: string;
+  /** A conversation that comes before `line`, one part after another */
+  talk?: string[];
+  /** What they say instead when you come back later, one part after another */
+  later?: string[];
   /** Optional chapter label shown quietly above speaker name */
   chapter?: string;
   /** Extra height for the speech bubble, to clear something tall beside them */
@@ -78,6 +84,118 @@ export const STORY_NPCS: StoryNpcDef[] = [
     anchor: 'checkpoint',
     offsetCols: 2,
     line: 'In the Sun, warm air climbs between the towers. Let it carry you.',
+  },
+  {
+    levelId: 'dawnbreak-causeway',
+    kind: 'spirit',
+    name: 'Echo Spirit',
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [102, 23],
+    line: 'A giant from the older days. It sleeps under the Sun. At night it wakes, and walks as it always has.',
+  },
+  // The village
+  {
+    levelId: 'evenfall',
+    kind: 'mapmaker',
+    name: 'Mapmaker',
+    bubbleLift: 20,
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [14, 15],
+    chapter: 'EVENFALL',
+    talk: [
+      'Hm-hm-hmmm... oh! Footsteps. I thought that was my own foot, keeping time.',
+      'You followed the humming, did you not? Good. That is what it is for.',
+      'I make maps. I walk, I look, I hum, and then I draw what I saw.',
+      'And you came through the ruins? On foot? With only that little lantern?',
+      '...You do not say much. That is all right. Most places do not, and I like them best.',
+    ],
+    line: 'Here, my map of the ruins. Take it! Where the line is dotted, you have not been yet.',
+    later: [
+      'Ah, the quiet one! Come closer. The ink needs a moment anyway.',
+      'I have drawn this village eleven times. It comes out a little different every time.',
+      'When you hear me humming out there, come and find me. I will have something new for you.',
+    ],
+  },
+  {
+    levelId: 'evenfall',
+    kind: 'keeper',
+    name: 'Lantern Keeper',
+    anchor: 'checkpoint',
+    offsetCols: 5,
+    bubbleLift: 14,
+    line: 'Nothing will hurt you in Evenfall. Sit down, and stay as long as you like.',
+  },
+  {
+    levelId: 'evenfall',
+    kind: 'scholar',
+    name: 'Relic Scholar',
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [55, 17],
+    line: 'The store is closed for now. I come by every day to look.',
+  },
+  // The mapmaker, out drawing the other areas
+  {
+    levelId: 'mirror-canyon',
+    kind: 'mapmaker',
+    name: 'Mapmaker',
+    bubbleLift: 20,
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [107, 31],
+    talk: [
+      'Hm-hmm... wait. Are you you, or are you the reflection?',
+      'Hold still. Dust on the cloak, dust on the boots... Reflections are never that dusty. Hello!',
+      'This canyon is the same on both sides. So I drew one half, and folded the paper.',
+      'Then I got lost. Twice. Inside my own map.',
+    ],
+    line: 'It is right now, I promise. Here, take it. And if you meet me in there, say hello.',
+    later: [
+      'You again! Or the other one. Either way, it is good to see you.',
+      'Left in the Moon, right in the Sun. I say it aloud at every corner.',
+    ],
+  },
+  {
+    levelId: 'dust-cellar',
+    kind: 'mapmaker',
+    name: 'Mapmaker',
+    bubbleLift: 20,
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [27, 42],
+    talk: [
+      'Hm-hmm... shh. Listen. Do you hear that? My tune comes back, a moment later.',
+      'At first I thought somebody else was humming down here. It was rather nice.',
+      'Do you like the dark? No? Me neither. I keep my lantern very full.',
+      'I drew as far as the light would reach. Beyond that I only wrote: careful.',
+    ],
+    line: 'There, mind the wet ink! The underworld is yours now. The map of it, I mean.',
+    later: [
+      'Still down here? So am I. The echo and I are working on a second verse.',
+      'If you lose your way, follow the humming back. I will leave my light on for you.',
+    ],
+  },
+  {
+    levelId: 'skyway-relay',
+    kind: 'mapmaker',
+    name: 'Mapmaker',
+    bubbleLift: 20,
+    anchor: 'checkpoint',
+    offsetCols: 0,
+    at: [98, 12],
+    talk: [
+      'Hm-hm... hold on to your hood! The wind has taken two maps from me already.',
+      'One went over that edge. A bird has the other. I hope it is useful to the bird.',
+      'You climbed all the way up here? Then look back a moment. That was all you.',
+      'Down there it felt so big. From up here, it fits on one sheet of paper.',
+    ],
+    line: 'This is the last one, so hold it with both hands. The heights. Take good care of it!',
+    later: [
+      'Careful, a loose sheet! ...No. That was only a cloud.',
+      'The view is good, but the wind is bad for paper. I stay for the view.',
+    ],
   },
   // Act I — Dawn Ruins
   {

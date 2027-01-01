@@ -12,6 +12,8 @@ export type Scenery = 'ruins' | 'well' | 'canyon' | 'underworld' | 'heights';
 
 /** Length of one strip before it repeats, and how tall it is */
 const P = 1500;
+/** Each strip runs on a little under the next one, so that no seam shows between them */
+const LAP = 2;
 const TALL = 700;
 const TAU = Math.PI * 2;
 
@@ -27,7 +29,7 @@ function strip(key: string, paint: (g: Ctx) => void): HTMLCanvasElement {
     // Room for two neighbouring scenes, each on both sides of the world
     if (strips.size >= 14) strips.clear();
     c = document.createElement('canvas');
-    c.width = P;
+    c.width = P + LAP;
     c.height = TALL;
     const g = c.getContext('2d')!;
     // Whatever crosses one end comes back in at the other
